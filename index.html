@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-src blob:; connect-src 'self' https://api.anthropic.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sanierung">
+<meta name="theme-color" content="#0F5E63">
+<title>Sanierungskosten</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"><nav id="side" aria-label="Hauptmenü"></nav><main id="main"><div class="empty">Wird geladen …</div></main></div>
+<div id="ov" role="dialog" aria-modal="true"><div id="sheet"></div></div>
+<div id="vw" role="dialog" aria-label="Beleg ansehen"></div>
+<div id="toast" role="status"></div>
+<input type="file" id="filepick" hidden>
+<script src="lib/pdf-lib.js"></script>
+<script src="lib/jszip.js"></script>
+<script src="core.js"></script>
+<script src="logik.js"></script>
+<script src="ki.js"></script>
+<script src="app.js"></script>
+<script src="foerderung.js"></script>
+<script src="pdf.js"></script>
+<script src="sicherung.js"></script>
+</body>
+</html>

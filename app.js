@@ -120,11 +120,6 @@ async function speichereDateien(fs){ const out = []; for(const f of fs){ if(!/^i
     const r = await storeFile(f.type ? f : new File([f], f.name, { type:'application/pdf' })); out.push({ ...r, hash }); } return out; }
 A.dateiPlus = async () => { const z = F, fs = await pickFiles(AKZEPT, true), neu = await speichereDateien(fs); z.dateien = [...(z.dateien || []), ...neu]; if(F === z) drawModal(); };
 A.dateiWeg = el => { F.dateien.splice(+el.dataset.i, 1); drawModal(); };
-A.datei = async el => {
-  const f = await store.getFile(el.dataset.id); if(!f) throw new Error('Datei nicht gefunden.'); const u = await fileUrl(f.id), v = document.getElementById('vw');
-  v.innerHTML = `<div class="vh"><button class="btn sm" data-a="vwZu">Schließen</button><span class="f1 small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span><button class="btn sm" data-a="vwLaden" data-id="${f.id}">Teilen / Laden</button><button class="btn sm" data-a="dateiLoeschen" data-einmal data-id="${f.id}">Löschen</button></div><div class="vb">${/^image/.test(f.type) ? `<img src="${u}" alt="${esc(f.name)}">` : `<iframe src="${u}" title="${esc(f.name)}"></iframe>`}</div>`;
-  v.classList.add('open');
-};
 A.dateiLoeschen = async el => { const id = el.dataset.id, v = verwendungen().find(v => v.d.fileId === id);
   if(v?.c === 'eingang' && v.o.dateien.length === 1) return verwerfen(v.o.id);
   if(!confirm(v && v.c !== 'eingang' ? `Nur die Datei löschen?\n\n${v.name} bleibt mit allen Beträgen erhalten.` : 'Diese Datei löschen?')) return;
@@ -135,7 +130,6 @@ A.dateiLoeschen = async el => { const id = el.dataset.id, v = verwendungen().fin
 async function verwerfen(id){ if(!confirm('Diesen Beleg löschen? Er wird dann nicht erfasst.')) return; await remove('eingang', id, 'Beleg verworfen'); await raeumeDateien(); A.vwZu(); if(M && (M.eingang === id || F.eingangId === id)) await closeModal(true); else if(M) drawModal(); toast('Beleg gelöscht'); rerender(); }
 A.verwerfen = el => verwerfen(el.dataset.id);
 const verwerfKnopf = () => F.eingangId ? knopf('verwerfen','Beleg löschen','',{ id:F.eingangId }) : '';
-A.vwZu = () => { const v = document.getElementById('vw'); v.classList.remove('open'); v.innerHTML = ''; };
 A.vwLaden = async el => { const f = await store.getFile(el.dataset.id); await teilen([new File([f.data], f.name, { type:f.type })]); };
 async function teilen(files){ if(navigator.canShare?.({ files }) && matchMedia('(pointer:coarse)').matches){ try { await navigator.share({ files }); return true; } catch(e){ if(e.name === 'AbortError') return false; } } files.forEach((f, i) => setTimeout(() => download(f, f.name), i * 600)); return true; }
 /* Dateien löschen, auf die nichts mehr verweist */

@@ -23,6 +23,7 @@ Dafür ist ein eigener API-Schlüssel nötig. Er bleibt im Browser und ist nicht
 - `foerderung.js` Förderregeln (Objekt `REGELN`, mit Stand und Quellen) und Jahresaufteilung
 - `ki.js` Belegerkennung · `pdf.js` PDF-Ausgaben · `sicherung.js` Sichern und Laden
 - `app.js` Oberfläche · `core.js` Speicher und Hilfen
-- `lib/` pdf-lib und JSZip (MIT-Lizenz)
+- `ansicht.js` Belegansicht mit allen PDF-Seiten
+- `lib/` pdf-lib und JSZip (MIT-Lizenz), pdf.js (Apache-2.0)
 
 Die Förderrechnung liefert Höchstwerte zur Orientierung und ersetzt keine Beratung.

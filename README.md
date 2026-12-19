@@ -6,7 +6,7 @@ offene Punkte, Zeitstrahl und vorformulierte E-Mails.
 
 ## Wo liegen die Daten?
 **Nur auf dem Gerät**, in der Datenbank des Browsers (IndexedDB). Dieses Repository enthält nur das Programm.
-Gesichert wird über `Sanierung_Daten.zip` (alle Daten und Belege) und `Sanierung_Gesamtausdruck.pdf`,
+Gesichert wird über `Sanierung_Daten.zip` (alle Daten, Belege und der Gesamtausdruck als PDF),
 zum Beispiel in iCloud Drive. Die App fragt beim Öffnen nach dem Datenstand.
 
 Ausnahme: Für die automatische Erkennung wird der jeweilige Beleg an die Claude-API (Anthropic) geschickt.

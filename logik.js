@@ -43,6 +43,10 @@ const bankGezahlt = r => sum(zahlungenVon(r).filter(z => z.weg === 'bank'), z =>
 /* Wie viel vom offenen Betrag soll die Bank direkt zahlen, wie viel zahle ich selbst? */
 const bankOffen = r => r.weg === 'bank' ? offenVon(r) : r.weg === 'geteilt' ? Math.max(0, Math.min(offenVon(r), r2(anteil(r, 'bank') - bankGezahlt(r)))) : 0;
 const selbstOffen = r => r2(offenVon(r) - bankOffen(r));
+/* Zahlungen, die an einem Auszahlungsauftrag hängen, dürfen nicht still umgebucht werden */
+const zahlungFest = z => !!z.auftragId || inAuftragZ(z) > 0;
+/* Rechnung und eingetragene Zahlungen nennen verschiedene Bezahlwege */
+const wegKonflikt = r => !!r.weg && r.weg !== 'geteilt' && zahlungenVon(r).some(z => z.weg !== r.weg || z.eigen);
 /* Vorschlag für eine eigene Zahlung: zuerst der Teil, den die Bank erstattet, der Rest bleibt Eigenkapital */
 function teileZahlung(r, betrag){ if(r.weg !== 'geteilt') return { weg:r.weg || '', eigen:0 }; const rest = Math.max(0, r2(anteil(r, 'vorgestreckt') - sum(zahlungenVon(r), vorTeil))), v = Math.min(betrag, rest); return v > .004 ? { weg:'vorgestreckt', eigen:r2(betrag - v) } : { weg:'ek', eigen:0 }; }
 
@@ -135,6 +139,7 @@ function offenePunkte(){
       else add('warn', `Rechnung bezahlen: ${eur(o)}`, n + (r.weg === 'geteilt' && bankOffen(r) ? ` · du ${eur(selbstOffen(r))}, Bank ${eur(bankOffen(r))}` : '') + (r.faellig ? ` · fällig ${dDE(r.faellig)}` : '') + (skonto ? ` · ${fmt(r.skontoProzent)} % Skonto bis ${dDE(r.skontoBis)}` : ''), 'rechnung', r.id, skonto ? r.skontoBis : r.faellig);
       if(!r.weg) add('warn', 'Festlegen, wie bezahlt wird (EK oder Bank)', n, 'rechnung', r.id, '');
     } else if(o < -0.004) add('warn', r.art === 'gutschrift' ? `Gutschrift noch nicht erhalten: ${eur(-o)}` : `Zu viel bezahlt: ${eur(-o)}`, n, 'rechnung', r.id, r.faellig);
+    if(wegKonflikt(r)) add('warn', 'Bezahlweg prüfen: Rechnung und Zahlung passen nicht zusammen', n, 'rechnung', r.id, '');
     if(!r.dateien?.length) add('info', 'Rechnungsbeleg fehlt', n, 'rechnung', r.id, '', { typ:'rechnung', firmaId:r.firmaId, rechnungId:r.id });
     for(const z of zahlungenVon(r)) if(z.weg !== 'bank' && !z.dateien?.length && !z.keinBeleg) add('info', `Zahlungsbeleg fehlt: ${eur(z.betrag)}`, `${n} · gezahlt ${dDE(z.datum)}`, 'zahlung', z.id, '');
   }

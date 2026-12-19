@@ -117,7 +117,7 @@ A.anteilRest = el => { const w = el.dataset.v, andere = sum(Object.keys(WEGE).fi
 function anteileAus(alt){
   const a = {}; for(const w in WEGE){ a[w] = F.antT?.[w]?.trim() ? zahl(F.antT[w], WEGE[w].n) : 0; if(a[w] < 0) throw new Error('Bitte keine negativen Beträge aufteilen.'); }
   const d = r2(anteilSoll() - anteilSumme()); if(Math.abs(d) > .004) throw new Error(d > 0 ? `Es sind noch ${eur(d)} aufzuteilen.` : `Es sind ${eur(-d)} zu viel aufgeteilt.`);
-  if(alt){ const selbst = selbstGezahlt(alt), bank = r2(bankGezahlt(alt) + inAuftragR(alt)), vor = sum(zahlungenVon(alt), z => inAuftragZ(z));
+  if(alt){ const selbst = selbstGezahlt(alt), bank = r2(sum(zahlungenVon(alt).filter(z => z.weg === 'bank' && zahlungFest(z)), z => z.betrag) + inAuftragR(alt)), vor = sum(zahlungenVon(alt), z => inAuftragZ(z));
     if(a.ek + a.vorgestreckt < selbst - .004) throw new Error(`Du hast schon ${eur(selbst)} selbst gezahlt. Eigenkapital und vorgestreckter Teil müssen zusammen mindestens so hoch sein.`);
     if(a.bank < bank - .004) throw new Error(`${eur(bank)} sind schon über einen Auszahlungsauftrag an die Bank gegangen. Der Anteil der Bank darf nicht kleiner sein.`);
     if(a.vorgestreckt < vor - .004) throw new Error(`${eur(vor)} stehen schon zur Erstattung in einem Auszahlungsauftrag. Der vorgestreckte Teil darf nicht kleiner sein.`); }
@@ -130,7 +130,7 @@ async function passeZahlungenAn(r, vorSoll){ let rest = vorSoll; const Z = zahlu
 function anteilForm(id){ const r = byId('rechnungen', id), start = r.weg === 'geteilt' ? anteileT(r) : { ek:gs(sum(zahlungenVon(r).filter(z => z.weg !== 'bank'), z => z.betrag - vorTeil(z))), vorgestreckt:gs(sum(zahlungenVon(r), vorTeil)), bank:gs(r2(bankGezahlt(r) + inAuftragR(r))) };
   openModal({ render: () => ({ title:'Rechnung aufteilen', body:`<div class="stack"><p style="margin:0"><b>${esc(firmaName(r.firmaId))}</b> · ${eur(zahlbetrag(r))}</p><div class="card">${anteileHtml()}</div><p class="small mut" style="margin:0">„Rest“ trägt den noch fehlenden Betrag ein.${selbstGezahlt(r) ? ' Deine schon eingetragenen Zahlungen werden automatisch angepasst.' : ''}</p></div>`, foot: knopf('anteilSichern','Speichern','pri',{ id, einmal:'' }) }) }, { soll:zahlbetrag(r), antT:start }); }
 A.anteilForm = el => anteilForm(el.dataset.id);
-A.anteilSichern = async el => { const r = byId('rechnungen', el.dataset.id), a = anteileAus(r); r.weg = 'geteilt'; r.anteile = a; await save('rechnungen', r, 'Rechnung aufgeteilt'); await passeZahlungenAn(r, a.vorgestreckt); await closeModal(true); toast('Gespeichert'); rerender(); };
+A.anteilSichern = async el => { const r = byId('rechnungen', el.dataset.id), a = anteileAus(r); r.weg = 'geteilt'; r.anteile = a; await save('rechnungen', r, 'Rechnung aufgeteilt'); await nachWegwechsel(r); await closeModal(true); toast('Gespeichert'); rerender(); };
 
 /* Dateien im Formular (F.dateien) */
 function dateienHtml(label = 'Beleg', edit = true, files = F.dateien){
@@ -153,7 +153,7 @@ A.dateiLoeschen = async el => { const id = el.dataset.id, v = verwendungen().fin
   if(!confirm(v && v.c !== 'eingang' ? `Nur die Datei löschen?\n\n${v.name} bleibt mit allen Beträgen erhalten.` : 'Diese Datei löschen?')) return;
   if(v){ v.o.dateien = v.o.dateien.filter(d => d.fileId !== id); if(v.c === 'isfp') await saveSettings(); else await save(v.c, v.o); await logIt('Datei gelöscht', v.c === 'isfp' ? 'settings' : v.c, v.o.id || 'main'); }
   if(F.dateien) F.dateien = F.dateien.filter(d => d.fileId !== id); for(const s of stapel) if(s.F.dateien) s.F.dateien = s.F.dateien.filter(d => d.fileId !== id);
-  await store.delFile(id); A.vwZu(); toast('Datei gelöscht'); rerender(); if(M) drawModal(); };
+  if(!verwendungen().some(v => v.d.fileId === id)) await store.delFile(id); A.vwZu(); toast('Datei gelöscht'); rerender(); if(M) drawModal(); };
 /* neuen, noch nicht übernommenen Beleg wegwerfen */
 async function verwerfen(id){ if(!confirm('Diesen Beleg löschen? Er wird dann nicht erfasst.')) return; await remove('eingang', id, 'Beleg verworfen'); await raeumeDateien(); A.vwZu(); if(M && (M.eingang === id || F.eingangId === id)) await closeModal(true); else if(M) drawModal(); toast('Beleg gelöscht'); rerender(); }
 A.verwerfen = el => verwerfen(el.dataset.id);
@@ -330,12 +330,13 @@ A.rechnungSichern = async () => {
   if(F.art === 'gutschrift' ? betrag >= 0 : betrag < 0) throw new Error(F.art === 'gutschrift' ? 'Eine Gutschrift bitte mit Minus eingeben, z. B. -100,00.' : 'Ein negativer Betrag geht nur bei der Art „Gutschrift“.');
   const alt = byId('rechnungen', F.id), abzug = zahl0(F.abzugT);
   if(alt && inAuftragR(alt) > 0 && (!['bank','geteilt'].includes(F.weg) || r2(betrag - abzug - bezahltVon(alt)) < inAuftragR(alt) - .004)) throw new Error('Diese Rechnung steckt in einem Auszahlungsauftrag. Bitte zuerst dort herausnehmen.');
-  const anteile = F.weg === 'geteilt' ? anteileAus(alt) : null, warGeteilt = alt?.weg === 'geteilt';
+  const anteile = F.weg === 'geteilt' ? anteileAus(alt) : null; if(alt && alt.weg !== F.weg) pruefeWeg(alt, F.weg);
+  const wegNeu = alt && (alt.weg !== (F.weg || '') || F.weg === 'geteilt');
   await firmaSichern();
   const r = { ...(alt || { nr:naechsteNr('rechnungen','R') }), firmaId:F.firmaId, art:F.art, rnr:(F.rnr || '').trim(), datum:F.datum, faellig:F.faellig || '', betrag, abzug, netto:zahl0(F.nettoT), ust:zahl0(F.ustT), lohn:zahl0(F.lohnT), skontoProzent:zahl0(F.skontoProzent), skontoBis:F.skontoBis || '', beschreibung:F.beschreibung || '', notiz:F.notiz || '', massnahmeId:F.massnahmeId || '', angebotId:F.angebotId || '', weg:F.weg || '', anteile, dateien:F.dateien || [] };
   if(!F.id && F.schonBezahlt && !r.weg) throw new Error('Bitte wählen, wie bezahlt wurde.');
   await save('rechnungen', r, alt ? 'Rechnung geändert' : 'Rechnung erfasst');
-  if(alt) await nachWegwechsel(r, warGeteilt);
+  if(wegNeu) await nachWegwechsel(r);
   const selbst = anteile ? r2(anteile.ek + anteile.vorgestreckt) : zahlbetrag(r);
   if(!F.id && F.schonBezahlt && selbst) await save('zahlungen', { nr:naechsteNr('zahlungen','Z'), rechnungId:r.id, datum:F.zDatum || today(), betrag:selbst, ...teileZahlung(r, selbst), dateien:[], keinBeleg:r.art === 'kauf' }, 'Zahlung erfasst');
   await eingangFertig(); await closeModal(true); toast('Gespeichert'); rerender(); naechsterEingang();
@@ -343,13 +344,33 @@ A.rechnungSichern = async () => {
 A.rechnung = el => { const id = el.dataset.id; openModal({ render: () => {
   const r = byId('rechnungen', id); if(!r) return { title:'Rechnung', body:'<div class="empty">Gelöscht</div>' }; const Z = zahlungenVon(r).sort(nachDatum), a = byId('angebote', r.angebotId), o = offenVon(r);
   return { title: esc(firmaName(r.firmaId)), body:`<div class="stack"><div class="card"><div class="row jb wrap"><div><div class="lbl">${RARTEN[r.art]}${r.rnr ? ' Nr. ' + esc(r.rnr) : ''}</div><div class="big">${eur(zahlbetrag(r))}</div></div><div class="chips">${tag(rStatus(r))}${wegTags(r)}${auszahlungTags(r).map(tag).join('')}</div></div></div>
-    ${!istBezahlt(r) ? `<div class="card stack">${(F.weg = r.weg, wegSeg('weg', true, 'detail')).replace(/data-a="seg"/g, `data-a="rWeg" data-id="${id}"`)}${r.weg === 'geteilt' ? kv(Object.keys(WEGE).filter(w => anteil(r, w)).map(w => [WEGE[w].n, `<b>${eur(anteil(r, w))}</b>`])) + `<div>${knopf('anteilForm','Beträge ändern','sm',{ id })}</div>` : ''}${r.weg === 'geteilt' && Math.abs(sum(Object.keys(WEGE), w => anteil(r, w)) - zahlbetrag(r)) > .004 ? '<div class="note warn small">Die Aufteilung passt nicht mehr zum Rechnungsbetrag. Bitte die Beträge ändern.</div>' : ''}</div>` : zahlbetrag(r) > 0 ? `<div>${knopf('anteilForm','Aufteilung EK / Bank ändern','sm',{ id })}</div>` : ''}
+    ${wegKonflikt(r) ? `<div class="note warn"><b>Was stimmt?</b> In der Rechnung steht „${WEGE[r.weg].n}“, in der Zahlung ${[...new Set(Z.filter(z => z.weg !== r.weg || z.eigen).map(z => z.eigen ? 'eine Aufteilung' : `„${WEGE[z.weg].n}“`))].join(' und ')}.<div class="row wrap" style="margin-top:10px">${knopf('wegNachRechnung','Rechnung stimmt','sm',{ id, einmal:'' })}${knopf('wegNachZahlung','Zahlung stimmt','sm',{ id, einmal:'' })}</div></div>` : ''}
+    ${!istBezahlt(r) ? `<div class="card stack">${(F.weg = r.weg, wegSeg('weg', true, 'detail')).replace(/data-a="seg"/g, `data-a="rWeg" data-id="${id}"`)}${r.weg === 'geteilt' ? kv(Object.keys(WEGE).filter(w => anteil(r, w)).map(w => [WEGE[w].n, `<b>${eur(anteil(r, w))}</b>`])) + `<div>${knopf('anteilForm','Beträge ändern','sm',{ id })}</div>` : ''}${r.weg === 'geteilt' && Math.abs(sum(Object.keys(WEGE), w => anteil(r, w)) - zahlbetrag(r)) > .004 ? '<div class="note warn small">Die Aufteilung passt nicht mehr zum Rechnungsbetrag. Bitte die Beträge ändern.</div>' : ''}</div>` : zahlbetrag(r) > 0 ? `<div>${knopf('anteilForm','Bezahlweg ändern','sm',{ id })}</div>` : ''}
     <div class="card"><div class="row jb"><h3>Zahlungen</h3><span class="small">${o > 0.004 ? `offen <b>${eur(o)}</b>` : ''}</span></div>${Z.length ? `<div class="list" style="margin-top:8px;border:1px solid var(--line)">${Z.map(z => zahlungLi(z)).join('')}</div>` : '<p class="small mut">Noch nichts bezahlt.</p>'}${!istBezahlt(r) ? `<div style="margin-top:10px">${bankOffen(r) > 0 ? `<p class="small mut">${r.weg === 'geteilt' ? `Der Bankanteil von ${eur(bankOffen(r))}` : 'Die Zahlung'} wird automatisch gebucht, sobald der Auszahlungsauftrag ausgezahlt ist.</p>` : ''}${knopf('zahlungNeu',r.weg === 'geteilt' && selbstOffen(r) > 0 ? `Meine Zahlung eintragen (${eur(selbstOffen(r))})` : 'Zahlung eintragen',selbstOffen(r) > 0 ? 'pri' : 'sm',{ id })}</div>` : ''}</div>
     <div class="card stack">${dateienHtml('Rechnung', false, r.dateien)}${kv([['Intern', r.nr], ['Datum', dDE(r.datum)], ['Fällig', dDE(r.faellig)], ['Skonto', r.skontoProzent ? `${fmt(r.skontoProzent)} % bis ${dDE(r.skontoBis)}` : ''], ['Abzug', r.abzug ? eur(r.abzug) : ''], ['Netto / USt.', r.netto ? `${eur(r.netto)} / ${eur(r.ust)}` : ''], ['Lohnanteil', r.lohn ? eur(r.lohn) : ''], ['Beschreibung', esc(r.beschreibung)], ['Maßnahme', esc(byId('massnahmen', r.massnahmeId)?.name)], ['Angebot', a ? `${eur(a.betrag)}, abgerechnet ${eur(abgerechnet(a))}` : ''], ['Notiz', esc(r.notiz)]])}</div></div>`,
     foot: knopf('rechnungWeg','Löschen','',{ id }) + knopf('mailNeu', ic('mail',18) + 'E-Mail','',{ firma:r.firmaId, rechnung:id, typ:'rechnung' }) + knopf('rechnungEdit','Bearbeiten','',{ id }) }; } }); };
 /* aus „geteilt“ zurück auf einen einzigen Weg: eigene Zahlungen mitziehen */
-async function nachWegwechsel(r, warGeteilt){ if(r.weg === 'geteilt') await passeZahlungenAn(r, anteil(r, 'vorgestreckt')); else if(warGeteilt && (r.weg === 'ek' || r.weg === 'vorgestreckt')) await passeZahlungenAn(r, r.weg === 'ek' ? 0 : Infinity); }
-A.rWeg = async el => { const r = byId('rechnungen', el.dataset.id), warGeteilt = r.weg === 'geteilt'; if(el.dataset.v === 'geteilt') return anteilForm(r.id); if(inAuftragR(r) > 0) throw new Error('Diese Rechnung steckt in einem Auszahlungsauftrag. Bitte zuerst dort herausnehmen.'); r.weg = el.dataset.v; r.anteile = null; await save('rechnungen', r, 'Bezahlweg geändert'); await nachWegwechsel(r, warGeteilt); drawModal(); };
+/* Bezahlweg steht an der Rechnung UND an jeder Zahlung. Damit beides immer gleich ist:
+   pruefeWeg vor dem Speichern, nachWegwechsel nach Änderung der Rechnung, rechnungNachZahlung nach Änderung einer Zahlung. */
+function pruefeWeg(r, weg){ if(weg && weg !== 'geteilt' && zahlungenVon(r).some(z => zahlungFest(z) && (z.weg !== weg || z.eigen))) throw new Error('Eine Zahlung dieser Rechnung gehört zu einem Auszahlungsauftrag. Bitte zuerst dort herausnehmen oder die Auszahlung zurücknehmen.'); }
+async function nachWegwechsel(r){
+  if(r.weg === 'geteilt'){ await bankZuEigen(r); return passeZahlungenAn(r, anteil(r, 'vorgestreckt')); }
+  if(r.weg) for(const z of zahlungenVon(r)) if(!zahlungFest(z) && (z.weg !== r.weg || z.eigen)){ z.weg = r.weg; z.eigen = 0; await save('zahlungen', z, 'Bezahlweg der Zahlung angepasst'); } }
+/* von Hand als „Bank“ gebuchte Zahlungen, die über den Bankanteil hinausgehen, zu eigenen machen */
+async function bankZuEigen(r){ let zuviel = r2(bankGezahlt(r) - anteil(r, 'bank'));
+  for(const z of zahlungenVon(r).filter(z => z.weg === 'bank' && !zahlungFest(z))){ if(zuviel < .005) break;
+    if(z.betrag <= zuviel + .004){ zuviel = r2(zuviel - z.betrag); z.weg = 'ek'; z.eigen = 0; await save('zahlungen', z, 'Zahlung neu aufgeteilt'); }
+    else { const { id, createdAt, updatedAt, ...k } = z; z.betrag = r2(z.betrag - zuviel); await save('zahlungen', z, 'Zahlung neu aufgeteilt'); await save('zahlungen', { ...k, nr:naechsteNr('zahlungen','Z'), betrag:zuviel, weg:'ek', eigen:0, dateien:[...(k.dateien || [])] }); zuviel = 0; } } }
+async function rechnungNachZahlung(r){
+  const Z = zahlungenVon(r); if(!Z.length) return; const a = { ek:sum(Z.filter(z => z.weg !== 'bank'), z => z.betrag - vorTeil(z)), vorgestreckt:sum(Z, vorTeil), bank:bankGezahlt(r) }, offen = offenVon(r);
+  if(r.weg === 'geteilt' && offen > .004) return;                       // Plan gilt noch für den offenen Rest
+  if(offen > .004){ if(!r.weg) r.weg = Z[0].weg; a[r.weg] = r2(a[r.weg] + offen); }
+  const W = Object.keys(a).filter(w => Math.abs(a[w]) > .004);
+  if(W.length === 1){ r.weg = W[0]; r.anteile = null; } else if(zahlbetrag(r) > 0 && offen > -.005){ r.weg = 'geteilt'; r.anteile = a; } else return;
+  await save('rechnungen', r); }
+A.wegNachZahlung = async el => { await rechnungNachZahlung(byId('rechnungen', el.dataset.id)); toast('Gespeichert'); rerender(); drawModal(); };
+A.wegNachRechnung = async el => { const r = byId('rechnungen', el.dataset.id); pruefeWeg(r, r.weg); await nachWegwechsel(r); toast('Gespeichert'); rerender(); drawModal(); };
+A.rWeg = async el => { const r = byId('rechnungen', el.dataset.id); if(el.dataset.v === 'geteilt') return anteilForm(r.id); if(inAuftragR(r) > 0) throw new Error('Diese Rechnung steckt in einem Auszahlungsauftrag. Bitte zuerst dort herausnehmen.'); pruefeWeg(r, el.dataset.v); r.weg = el.dataset.v; r.anteile = null; await save('rechnungen', r, 'Bezahlweg geändert'); await nachWegwechsel(r); drawModal(); };
 A.rechnungEdit = el => { const r = byId('rechnungen', el.dataset.id); rechnungForm({ ...r, dateien:[...(r.dateien || [])], antT:anteileT(r), betragT:fmt(r.betrag), nettoT:gs(r.netto), ustT:gs(r.ust), lohnT:gs(r.lohn), abzugT:gs(r.abzug), skontoProzent:gs(r.skontoProzent) }); };
 A.rechnungWeg = async el => { const r = byId('rechnungen', el.dataset.id); if(positionen(p => p.rechnungId === r.id).length) throw new Error('Diese Rechnung steckt in einem Auszahlungsauftrag und kann nicht gelöscht werden.'); const Z = zahlungenVon(r);
   if(!confirm(`Rechnung über ${eur(r.betrag)}${Z.length ? ` mit ${Z.length} Zahlung(en)` : ''} und Beleg endgültig löschen?`)) return; for(const z of Z) await remove('zahlungen', z.id); await remove('rechnungen', r.id, 'Rechnung gelöscht'); await raeumeDateien(); await closeModal(true); rerender(); };
@@ -372,7 +393,7 @@ A.zahlungSichern = async () => {
   if(!fest){ z.betrag = zahl(F.betragT, 'gezahlt'); z.datum = F.datum; z.weg = F.weg; z.eigen = z.weg === 'vorgestreckt' ? zahl0(F.eigenT) : 0; if(z.eigen < 0 || (z.eigen && z.eigen > z.betrag)) throw new Error('Der Eigenkapital-Teil kann nicht höher sein als die Zahlung.'); if(z.eigen && z.eigen === z.betrag){ z.weg = 'ek'; z.eigen = 0; } if(!z.betrag) throw new Error('Bitte den gezahlten Betrag eingeben.'); if(!z.datum) throw new Error('Bitte das Zahldatum eingeben.'); if(!z.weg) throw new Error('Bitte wählen, wie bezahlt wurde.');
     if(inAuftragR(r) > 0 && r2(offenVon(r) + (alt?.betrag || 0) - z.betrag) < inAuftragR(r) - .004) throw new Error('Diese Rechnung steckt schon in einem Auszahlungsauftrag. Markiere den Auftrag als ausgezahlt, oder nimm sie dort heraus.'); }
   await save('zahlungen', z, alt ? 'Zahlung geändert' : 'Zahlung erfasst');
-  if(!fest && F.restWeg && selbstOffen(r) > 0.004){ const ab = selbstOffen(r); r.abzug = r2((r.abzug || 0) + ab); if(r.weg === 'geteilt'){ const e = Math.min(ab, anteil(r, 'ek')); r.anteile = { ...r.anteile, ek:r2(anteil(r, 'ek') - e), vorgestreckt:r2(Math.max(0, anteil(r, 'vorgestreckt') - (ab - e))) }; } } if(!r.weg) r.weg = z.weg; await save('rechnungen', r);
+  if(!fest && F.restWeg && selbstOffen(r) > 0.004){ const ab = selbstOffen(r); r.abzug = r2((r.abzug || 0) + ab); if(r.weg === 'geteilt'){ const e = Math.min(ab, anteil(r, 'ek')); r.anteile = { ...r.anteile, ek:r2(anteil(r, 'ek') - e), vorgestreckt:r2(Math.max(0, anteil(r, 'vorgestreckt') - (ab - e))) }; } } await save('rechnungen', r); if(!fest) await rechnungNachZahlung(r);
   await eingangFertig(); await closeModal(true); toast(z.weg === 'vorgestreckt' && !alt ? 'Gespeichert. Der Betrag steht für den Auszahlungsauftrag bereit.' : 'Gespeichert'); rerender(); naechsterEingang();
 };
 A.zahlungWeg = async el => { if(!confirm('Zahlung löschen?')) return; await remove('zahlungen', el.dataset.id, 'Zahlung gelöscht'); await raeumeDateien(); await closeModal(true); rerender(); };

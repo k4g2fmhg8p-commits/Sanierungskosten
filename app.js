@@ -109,14 +109,32 @@ function dateienHtml(label = 'Beleg', edit = true, files = F.dateien){
   return `<div class="field"><span>${label}</span><div class="files">${(files || []).map((d, i) => `<span class="fthumb" role="button" tabindex="0" aria-label="${esc(d.name)} ansehen" data-a="datei" data-id="${d.fileId}">${thumb(d)}${edit ? `<span class="x" role="button" aria-label="Entfernen" data-a="dateiWeg" data-i="${i}">✕</span>` : ''}</span>`).join('')}${edit ? `<button type="button" class="btn sm" data-a="dateiPlus">${ic('cam',18)} Foto oder PDF</button>` : (files || []).length ? '' : '<span class="mut">kein Beleg</span>'}</div></div>`;
 }
 const AKZEPT = 'image/*,application/pdf';
-async function speichereDateien(fs){ const out = []; for(const f of fs){ if(!/^image\/|pdf/.test(f.type) && !/\.pdf$/i.test(f.name)) { meldung(`„${f.name}“ ist weder Bild noch PDF.`); continue; } const r = await storeFile(f.type ? f : new File([f], f.name, { type:'application/pdf' })); out.push(r); } return out; }
+/* Prüfsumme der Originaldatei, um doppelte Uploads zu erkennen */
+const pruefsumme = async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+/* Wo wird eine Datei verwendet? */
+function verwendungen(){ const V = [], t = { eingang:() => 'neuer Beleg', rechnungen:r => `Rechnung ${r.rnr || r.nr} von ${firmaName(r.firmaId)}`, angebote:a => `Angebot von ${firmaName(a.firmaId)}`, zahlungen:z => `Zahlung vom ${dDE(z.datum)} an ${firmaName(byId('rechnungen', z.rechnungId)?.firmaId)}`, ereignisse:e => `Ereignis „${e.titel}“` };
+  for(const c in t) for(const o of D[c]) for(const d of o.dateien || []) V.push({ c, o, d, name:t[c](o) }); for(const d of SET?.isfp?.dateien || []) V.push({ c:'isfp', o:SET.isfp, d, name:'Sanierungsfahrplan' }); return V; }
+async function findeDoppelt(f, hash){ for(const v of verwendungen()){ if(v.d.hash ? v.d.hash === hash : false) return v; if(!v.d.hash && v.d.size === f.size){ const alt = await store.getFile(v.d.fileId); if(alt && await pruefsumme(alt.data) === hash) return v; } } return null; }
+async function speichereDateien(fs){ const out = []; for(const f of fs){ if(!/^image\/|pdf/.test(f.type) && !/\.pdf$/i.test(f.name)) { meldung(`„${f.name}“ ist weder Bild noch PDF.`); continue; } const hash = await pruefsumme(await f.arrayBuffer()), dop = await findeDoppelt(f, hash), hier = out.some(x => x.hash === hash) || (F.dateien || []).some(x => x.hash === hash);
+    if(hier || dop){ if(!confirm(`„${f.name}“ ist schon hochgeladen${dop ? ' (' + dop.name + ')' : ''}.\n\nTrotzdem noch einmal hinzufügen?`)) continue; }
+    const r = await storeFile(f.type ? f : new File([f], f.name, { type:'application/pdf' })); out.push({ ...r, hash }); } return out; }
 A.dateiPlus = async () => { const z = F, fs = await pickFiles(AKZEPT, true), neu = await speichereDateien(fs); z.dateien = [...(z.dateien || []), ...neu]; if(F === z) drawModal(); };
 A.dateiWeg = el => { F.dateien.splice(+el.dataset.i, 1); drawModal(); };
 A.datei = async el => {
   const f = await store.getFile(el.dataset.id); if(!f) throw new Error('Datei nicht gefunden.'); const u = await fileUrl(f.id), v = document.getElementById('vw');
-  v.innerHTML = `<div class="vh"><button class="btn sm" data-a="vwZu">Schließen</button><span class="f1 small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span><button class="btn sm" data-a="vwLaden" data-id="${f.id}">Teilen / Laden</button></div><div class="vb">${/^image/.test(f.type) ? `<img src="${u}" alt="${esc(f.name)}">` : `<iframe src="${u}" title="${esc(f.name)}"></iframe>`}</div>`;
+  v.innerHTML = `<div class="vh"><button class="btn sm" data-a="vwZu">Schließen</button><span class="f1 small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span><button class="btn sm" data-a="vwLaden" data-id="${f.id}">Teilen / Laden</button><button class="btn sm" data-a="dateiLoeschen" data-einmal data-id="${f.id}">Löschen</button></div><div class="vb">${/^image/.test(f.type) ? `<img src="${u}" alt="${esc(f.name)}">` : `<iframe src="${u}" title="${esc(f.name)}"></iframe>`}</div>`;
   v.classList.add('open');
 };
+A.dateiLoeschen = async el => { const id = el.dataset.id, v = verwendungen().find(v => v.d.fileId === id);
+  if(v?.c === 'eingang' && v.o.dateien.length === 1) return verwerfen(v.o.id);
+  if(!confirm(v && v.c !== 'eingang' ? `Nur die Datei löschen?\n\n${v.name} bleibt mit allen Beträgen erhalten.` : 'Diese Datei löschen?')) return;
+  if(v){ v.o.dateien = v.o.dateien.filter(d => d.fileId !== id); if(v.c === 'isfp') await saveSettings(); else await save(v.c, v.o); await logIt('Datei gelöscht', v.c === 'isfp' ? 'settings' : v.c, v.o.id || 'main'); }
+  if(F.dateien) F.dateien = F.dateien.filter(d => d.fileId !== id); for(const s of stapel) if(s.F.dateien) s.F.dateien = s.F.dateien.filter(d => d.fileId !== id);
+  await store.delFile(id); A.vwZu(); toast('Datei gelöscht'); rerender(); if(M) drawModal(); };
+/* neuen, noch nicht übernommenen Beleg wegwerfen */
+async function verwerfen(id){ if(!confirm('Diesen Beleg löschen? Er wird dann nicht erfasst.')) return; await remove('eingang', id, 'Beleg verworfen'); await raeumeDateien(); A.vwZu(); if(M && (M.eingang === id || F.eingangId === id)) await closeModal(true); else if(M) drawModal(); toast('Beleg gelöscht'); rerender(); }
+A.verwerfen = el => verwerfen(el.dataset.id);
+const verwerfKnopf = () => F.eingangId ? knopf('verwerfen','Beleg löschen','',{ id:F.eingangId }) : '';
 A.vwZu = () => { const v = document.getElementById('vw'); v.classList.remove('open'); v.innerHTML = ''; };
 A.vwLaden = async el => { const f = await store.getFile(el.dataset.id); await teilen([new File([f.data], f.name, { type:f.type })]); };
 async function teilen(files){ if(navigator.canShare?.({ files }) && matchMedia('(pointer:coarse)').matches){ try { await navigator.share({ files }); return true; } catch(e){ if(e.name === 'AbortError') return false; } } files.forEach((f, i) => setTimeout(() => download(f, f.name), i * 600)); return true; }
@@ -187,7 +205,7 @@ async function erkenne(id){
   await save('eingang', jetzt); aktualisiere(id);
 }
 function aktualisiere(id){
-  if(M?.eingang === id){ const e = byId('eingang', id); if(e.status === 'gelesen') return uebernehmen(id, true); drawModal(); }
+  if(M?.eingang === id && !M.zuordnen){ const e = byId('eingang', id); if(e.status === 'gelesen') return uebernehmen(id, true); drawModal(); }
   else if(M?.liste) drawModal(); else if(!M) rerender();
 }
 const ESTAT = { liest:['wird gelesen …','t-info'], gelesen:['gelesen, bitte prüfen','t-ok'], fehler:['nicht erkannt','t-bad'], manuell:['von Hand erfassen','t-gray'] };
@@ -203,7 +221,7 @@ function oeffneEingang(id){
     foot: knopf('eingangWeg','Löschen','',{ id }) + (kiKey() && e.status !== 'liest' ? knopf('eingangKi','Automatisch lesen','pri',{ id }) : '') }; } });
 }
 A.eingangKi = el => { erkenne(el.dataset.id); };
-A.eingangWeg = async el => { if(!confirm('Diesen Beleg löschen?')) return; await remove('eingang', el.dataset.id, 'Beleg verworfen'); await raeumeDateien(); await closeModal(true); rerender(); };
+A.eingangWeg = el => verwerfen(el.dataset.id);
 A.eingangAls = async el => { const e = byId('eingang', el.dataset.id); await closeModal(true); belegForm(e, el.dataset.v, null); };
 async function uebernehmen(id, ersetze){ const e = byId('eingang', id); if(ersetze) await closeModal(true); belegForm(e, e.ki.typ, e.ki); }
 function belegForm(e, typ, ki){
@@ -222,9 +240,9 @@ function belegZuZahlung(e, x, firma){
   const zweck = String(x.zahlung_verwendungszweck || '').toLowerCase(), punkte = r => (Math.abs(offenVon(r) - x.zahlbetrag) < .01 ? 3 : 0) + (firma && r.firmaId === firma.id ? 2 : 0) + (r.rnr && zweck.includes(r.rnr.toLowerCase()) ? 4 : 0);
   const R = D.rechnungen.filter(r => !istBezahlt(r)).map(r => [r, punkte(r)]).sort((a, b) => b[1] - a[1] || nachDatum(a[0], b[0]));
   const alt = D.zahlungen.filter(z => !z.dateien?.length && x.zahlbetrag && Math.abs(z.betrag - x.zahlbetrag) < .01);
-  openModal({ render: () => ({ title:'Zahlungsbeleg zuordnen', body:`<div class="stack">${dateienHtml('Datei', false, e.dateien)}${x.zahlbetrag ? `<p style="margin:0">Erkannt: <b>${eur(x.zahlbetrag)}</b>${x.firma?.name ? ' an ' + esc(x.firma.name) : ''}${x.datum ? ' am ' + dDE(parseDate(x.datum)) : ''}</p>` : ''}
+  openModal({ eingang:e.id, zuordnen:true, render: () => ({ title:'Zahlungsbeleg zuordnen', body:`<div class="stack">${dateienHtml('Datei', false, e.dateien)}${x.zahlbetrag ? `<p style="margin:0">Erkannt: <b>${eur(x.zahlbetrag)}</b>${x.firma?.name ? ' an ' + esc(x.firma.name) : ''}${x.datum ? ' am ' + dDE(parseDate(x.datum)) : ''}</p>` : ''}
     ${alt.length ? `<div><div class="sec">Schon gebuchte Zahlung ohne Beleg</div><div class="list">${alt.map(z => `<div class="li" data-a="belegAnZahlung" data-id="${z.id}" data-e="${e.id}"><div class="main"><div class="t1">${esc(firmaName(byId('rechnungen', z.rechnungId)?.firmaId))}</div><div class="t2">gezahlt ${dDE(z.datum)}</div></div><div class="amt">${eur(z.betrag)}</div></div>`).join('')}</div></div>` : ''}
-    <div><div class="sec">Offene Rechnungen</div>${R.length ? `<div class="list">${R.map(([r, p]) => `<div class="li" data-a="belegNeueZahlung" data-id="${r.id}" data-e="${e.id}"><div class="main"><div class="t1">${esc(firmaName(r.firmaId))}</div><div class="t2">${r.rnr ? 'Nr. ' + esc(r.rnr) + ' · ' : ''}${dDE(r.datum)}</div>${p >= 3 ? `<div class="t3">${tag(['passt','t-ok'])}</div>` : ''}</div><div class="amt">${eur(offenVon(r))}</div></div>`).join('')}</div>` : leer('Keine offene Rechnung vorhanden. Erfasse zuerst die Rechnung, der Beleg bleibt so lange unter „Neue Belege“.')}</div></div>` }) });
+    <div><div class="sec">Offene Rechnungen</div>${R.length ? `<div class="list">${R.map(([r, p]) => `<div class="li" data-a="belegNeueZahlung" data-id="${r.id}" data-e="${e.id}"><div class="main"><div class="t1">${esc(firmaName(r.firmaId))}</div><div class="t2">${r.rnr ? 'Nr. ' + esc(r.rnr) + ' · ' : ''}${dDE(r.datum)}</div>${p >= 3 ? `<div class="t3">${tag(['passt','t-ok'])}</div>` : ''}</div><div class="amt">${eur(offenVon(r))}</div></div>`).join('')}</div>` : leer('Keine offene Rechnung vorhanden. Erfasse zuerst die Rechnung, der Beleg bleibt so lange unter „Neue Belege“.')}</div></div>`, foot: knopf('verwerfen','Beleg löschen','',{ id:e.id }) }) });
 }
 A.belegAnZahlung = async el => { const z = byId('zahlungen', el.dataset.id), e = byId('eingang', el.dataset.e); z.dateien = [...(z.dateien || []), ...e.dateien]; await save('zahlungen', z, 'Zahlungsbeleg ergänzt'); await remove('eingang', e.id); await closeModal(true); toast('Beleg zugeordnet'); rerender(); };
 A.belegNeueZahlung = async el => { const e = byId('eingang', el.dataset.e), r = byId('rechnungen', el.dataset.id), x = e.ki || {}; await closeModal(true); zahlungForm({ rechnungId:r.id, datum:parseDate(x.datum) || today(), betragT:fmt(x.zahlbetrag || offenVon(r)), weg: r.weg || '', dateien:[...e.dateien], eingangId:e.id }); };
@@ -273,10 +291,10 @@ function rechnungForm(f){
     <div class="card stack">${wegSeg('weg')}${!F.id ? haken('Schon bezahlt','schonBezahlt','neu') + (F.schonBezahlt ? `<div class="fields">${dat('Bezahlt am','zDatum')}</div>` : '') : ''}</div>
     <div class="card"><div class="fields">${wahl('Maßnahme (iSFP)','massnahmeId',massOpts(),{ u:'massnahme_id' })}${wahl('Gehört zu Angebot','angebotId',[['','– keines –'], ...as.map(a => [a.id, `${eur(a.betrag)}${a.beschreibung ? ' · ' + a.beschreibung : ''}`])])}</div></div>
     <details class="card"><summary>Weitere Angaben</summary><div class="fields" style="margin-top:10px">${geld('Netto','nettoT',{ u:'netto', live:'rsumme' })}${geld('Umsatzsteuer','ustT',{ u:'umsatzsteuer', live:'rsumme' })}${geld('Lohnanteil brutto (§ 35a)','lohnT',{ u:'lohnanteil_brutto' })}${feld('Skonto (%)','skontoProzent',{ geld:1 })}${dat('Skonto bis','skontoBis')}${geld('Abzug, z. B. genutztes Skonto','abzugT')}${feld('Notiz','notiz',{ area:1 })}</div></details></div>`,
-    foot: knopf('rechnungSichern','Speichern','pri',{ einmal:'' }) }; } }, f);
+    foot: verwerfKnopf() + knopf('rechnungSichern','Speichern','pri',{ einmal:'' }) }; } }, f);
 }
 function rSummeHtml(){ const b = parseNum(F.betragT), n = parseNum(F.nettoT), u = parseNum(F.ustT), dop = F.rnr && D.rechnungen.find(r => r.id !== F.id && r.firmaId === F.firmaId && normName(r.rnr) === normName(F.rnr));
-  return (dop ? `<div class="note warn small"><b>Schon erfasst?</b> Rechnung Nr. ${esc(dop.rnr)} über ${eur(dop.betrag)} gibt es bei dieser Firma bereits.</div>` : '') + (!isNaN(b) && !isNaN(n) && !isNaN(u) && Math.abs(n + u - b) > .02 ? `<div class="note warn small">Netto + Umsatzsteuer ergibt ${eur(n + u)}, nicht ${eur(b)}. Bitte prüfen.</div>` : ''); }
+  return (dop ? `<div class="note warn small"><b>Schon erfasst?</b> Rechnung Nr. ${esc(dop.rnr)} über ${eur(dop.betrag)} gibt es bei dieser Firma bereits.${F.eingangId ? ' Wenn es derselbe Beleg ist, tippe unten auf „Beleg löschen“.' : ''}</div>` : '') + (!isNaN(b) && !isNaN(n) && !isNaN(u) && Math.abs(n + u - b) > .02 ? `<div class="note warn small">Netto + Umsatzsteuer ergibt ${eur(n + u)}, nicht ${eur(b)}. Bitte prüfen.</div>` : ''); }
 LIVE.rsumme = () => { document.getElementById('rsumme').innerHTML = rSummeHtml(); };
 async function formZu(){ return F.eingangId ? true : confirm('Ohne Speichern schließen?'); }
 A.rechnungSichern = async () => {
@@ -363,7 +381,7 @@ const angebotLi = (a, best) => `<div class="li" data-a="angebot" data-id="${a.id
 VIEWS.angebote = () => { const gr = [...D.massnahmen, { id:'', name:'Ohne Maßnahme' }].map(m => [m, D.angebote.filter(a => (byId('massnahmen', a.massnahmeId)?.id || '') === m.id).sort((a, b) => a.betrag - b.betrag)]).filter(x => x[1].length);
   return `<div class="top"><h1>Angebote</h1><div class="acts">${knopf('angebotNeu','Von Hand')}${upBtn()}</div></div><div class="stack">${D.angebote.length ? `<div class="g2"><div class="card"><div class="lbl">Beauftragt</div><div class="big">${eur(sum(D.angebote.filter(a => a.status === 'beauftragt'), a => a.betrag))}</div></div><div class="card"><div class="lbl">Noch zu entscheiden</div><div class="big">${D.angebote.filter(a => a.status === 'offen').length}</div></div></div>${gr.map(([m, L]) => { const off = L.filter(a => a.status === 'offen'); return `<div><div class="sec">${esc(m.name)}</div><div class="list">${L.map(a => angebotLi(a, m.id && off.length > 1 && a === off[0])).join('')}</div></div>`; }).join('')}` : leer('Noch keine Angebote.', upBtn())}</div>`; };
 A.angebotNeu = el => angebotForm({ datum:today(), status:'offen', firmaId:el.dataset.firma || '', massnahmeId:el.dataset.mass || '', dateien:[] });
-function angebotForm(f){ openModal({ onClose: formZu, render: () => ({ title: F.id ? 'Angebot bearbeiten' : 'Angebot erfassen', body:`<div class="stack">${kiHinweis()}${dateienHtml('Angebot')}${firmaBlock()}<div class="card"><div class="fields">${geld('Angebotssumme, brutto','betragT',{ u:'zahlbetrag' })}${feld('Beschreibung','beschreibung')}${wahl('Maßnahme (iSFP)','massnahmeId',massOpts(),{ u:'massnahme_id' })}${feld('Angebotsnummer','anr',{ u:'nummer' })}${dat('Datum','datum')}${dat('Gültig bis','gueltigBis',{ u:'gueltig_bis' })}${wahl('Status','status',Object.entries(ASTATUS).map(([k, v]) => [k, v[0]]))}${F.status !== 'offen' ? dat(F.status === 'beauftragt' ? 'Beauftragt am' : 'Abgesagt am','entschiedenAm') : ''}${feld('Notiz','notiz',{ area:1 })}</div></div></div>`, foot: knopf('angebotSichern','Speichern','pri',{ einmal:'' }) }) }, f); }
+function angebotForm(f){ openModal({ onClose: formZu, render: () => ({ title: F.id ? 'Angebot bearbeiten' : 'Angebot erfassen', body:`<div class="stack">${kiHinweis()}${dateienHtml('Angebot')}${firmaBlock()}<div class="card"><div class="fields">${geld('Angebotssumme, brutto','betragT',{ u:'zahlbetrag' })}${feld('Beschreibung','beschreibung')}${wahl('Maßnahme (iSFP)','massnahmeId',massOpts(),{ u:'massnahme_id' })}${feld('Angebotsnummer','anr',{ u:'nummer' })}${dat('Datum','datum')}${dat('Gültig bis','gueltigBis',{ u:'gueltig_bis' })}${wahl('Status','status',Object.entries(ASTATUS).map(([k, v]) => [k, v[0]]))}${F.status !== 'offen' ? dat(F.status === 'beauftragt' ? 'Beauftragt am' : 'Abgesagt am','entschiedenAm') : ''}${feld('Notiz','notiz',{ area:1 })}</div></div></div>`, foot: verwerfKnopf() + knopf('angebotSichern','Speichern','pri',{ einmal:'' }) }) }, f); }
 A.angebotSichern = async () => { const betrag = zahl(F.betragT, 'Angebotssumme'); if(betrag <= 0) throw new Error('Bitte die Angebotssumme eingeben.'); await firmaSichern(); const alt = byId('angebote', F.id);
   await save('angebote', { ...(alt || { nr:naechsteNr('angebote','A') }), firmaId:F.firmaId, anr:F.anr || '', datum:F.datum || today(), gueltigBis:F.gueltigBis || '', betrag, beschreibung:F.beschreibung || '', massnahmeId:F.massnahmeId || '', status:F.status, entschiedenAm:F.status === 'offen' ? '' : F.entschiedenAm || today(), notiz:F.notiz || '', dateien:F.dateien || [] }, alt ? 'Angebot geändert' : 'Angebot erfasst');
   await eingangFertig(); await closeModal(true); toast('Gespeichert'); rerender(); naechsterEingang(); };

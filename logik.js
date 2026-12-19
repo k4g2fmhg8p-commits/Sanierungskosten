@@ -13,6 +13,9 @@ const WEGE = {
   vorgestreckt:{ n:'Aus EK vorgestreckt', k:'EK vorgestreckt', c:'t-vor', f:'#D98A2B', h:'Ich zahle zuerst selbst und hole mir das Geld per Auszahlungsauftrag zurück.' },
   bank:{ n:'Bank zahlt direkt', k:'Bank direkt', c:'t-bank', f:'#0F7C82', h:'Die Bank überweist über einen Auszahlungsauftrag direkt an die Firma.' }
 };
+/* Aufgeteilte Rechnung: r.weg = 'geteilt' und r.anteile = {ek, vorgestreckt, bank} in Euro.
+   Aufgeteilte Zahlung: z.weg = 'vorgestreckt', z.eigen = der Teil, der endgültig Eigenkapital bleibt. */
+const GETEILT = { n:'Aufteilen', h:'Du legst für jeden Teil den Betrag fest.' };
 const RARTEN = { rechnung:'Rechnung', abschlag:'Abschlagsrechnung', schluss:'Schlussrechnung', kauf:'Kaufbeleg', gutschrift:'Gutschrift' };
 const ASTATUS = { offen:['offen','t-warn'], beauftragt:['beauftragt','t-ok'], abgelehnt:['abgesagt','t-gray'] };
 const AZSTATUS = { entwurf:['Entwurf','t-gray'], eingereicht:['eingereicht','t-warn'], ausgezahlt:['ausgezahlt','t-ok'] };
@@ -33,6 +36,16 @@ const bezahltVon = r => sum(zahlungenVon(r), z => z.betrag);
 const offenVon = r => r2(zahlbetrag(r) - bezahltVon(r));
 const istBezahlt = r => Math.abs(offenVon(r)) < 0.005;
 
+const vorTeil = z => z.weg === 'vorgestreckt' ? r2(z.betrag - (z.eigen || 0)) : 0;
+const anteil = (r, w) => r.weg === 'geteilt' ? r.anteile?.[w] || 0 : 0;
+const selbstGezahlt = r => sum(zahlungenVon(r).filter(z => z.weg !== 'bank'), z => z.betrag);
+const bankGezahlt = r => sum(zahlungenVon(r).filter(z => z.weg === 'bank'), z => z.betrag);
+/* Wie viel vom offenen Betrag soll die Bank direkt zahlen, wie viel zahle ich selbst? */
+const bankOffen = r => r.weg === 'bank' ? offenVon(r) : r.weg === 'geteilt' ? Math.max(0, Math.min(offenVon(r), r2(anteil(r, 'bank') - bankGezahlt(r)))) : 0;
+const selbstOffen = r => r2(offenVon(r) - bankOffen(r));
+/* Vorschlag für eine eigene Zahlung: zuerst der Teil, den die Bank erstattet, der Rest bleibt Eigenkapital */
+function teileZahlung(r, betrag){ if(r.weg !== 'geteilt') return { weg:r.weg || '', eigen:0 }; const rest = Math.max(0, r2(anteil(r, 'vorgestreckt') - sum(zahlungenVon(r), vorTeil))), v = Math.min(betrag, rest); return v > .004 ? { weg:'vorgestreckt', eigen:r2(betrag - v) } : { weg:'ek', eigen:0 }; }
+
 /* Auszahlungsaufträge */
 function positionen(filter){ const out = []; for(const a of D.auftraege) for(const p of a.positionen || []) if(!filter || filter(p, a)) out.push({ ...p, auftrag:a }); return out; }
 const erstattet = z => sum(positionen((p, a) => p.zahlungId === z.id && a.status === 'ausgezahlt'), p => p.betrag);
@@ -40,8 +53,8 @@ const inAuftragZ = (z, ohne) => sum(positionen((p, a) => p.zahlungId === z.id &&
 const inAuftragR = (r, ohne) => sum(positionen((p, a) => p.art === 'bank' && p.rechnungId === r.id && a.status !== 'ausgezahlt' && a.id !== ohne), p => p.betrag);
 function kandidaten(ohne){
   const out = [];
-  for(const z of D.zahlungen) if(z.weg === 'vorgestreckt'){ const rest = r2(z.betrag - inAuftragZ(z, ohne)); if(rest > 0.004) out.push({ art:'vorgestreckt', zahlungId:z.id, rechnungId:z.rechnungId, betrag:rest }); }
-  for(const r of D.rechnungen) if(r.weg === 'bank'){ const rest = r2(offenVon(r) - inAuftragR(r, ohne)); if(rest > 0.004) out.push({ art:'bank', rechnungId:r.id, betrag:rest }); }
+  for(const z of D.zahlungen) if(z.weg === 'vorgestreckt'){ const rest = r2(vorTeil(z) - inAuftragZ(z, ohne)); if(rest > 0.004) out.push({ art:'vorgestreckt', zahlungId:z.id, rechnungId:z.rechnungId, betrag:rest }); }
+  for(const r of D.rechnungen) if(r.weg === 'bank' || r.weg === 'geteilt'){ const rest = r2(bankOffen(r) - inAuftragR(r, ohne)); if(rest > 0.004) out.push({ art:'bank', rechnungId:r.id, betrag:rest }); }
   return out;
 }
 const auftragSumme = a => sum(a.positionen || [], p => p.betrag);
@@ -59,7 +72,7 @@ function finanz(zahlungen = D.zahlungen){
   const f = { ek:0, vor:0, erst:0, bank:0 };
   for(const z of zahlungen){
     if(z.weg === 'bank') f.bank += z.betrag;
-    else if(z.weg === 'vorgestreckt'){ const e = erstattet(z); f.erst += e; f.vor += z.betrag - e; }
+    else if(z.weg === 'vorgestreckt'){ const e = erstattet(z); f.erst += e; f.vor += vorTeil(z) - e; f.ek += z.eigen || 0; }
     else f.ek += z.betrag;
   }
   for(const k in f) f[k] = r2(f[k]);
@@ -119,7 +132,7 @@ function offenePunkte(){
       const t = r.faellig ? tageBis(r.faellig) : null;
       const skonto = r.skontoBis && tageBis(r.skontoBis) >= 0 && r.skontoProzent;
       if(t !== null && t < 0) add('bad', `Rechnung überfällig: ${eur(o)}`, `${n} · fällig seit ${dDE(r.faellig)}`, 'rechnung', r.id, r.faellig);
-      else add('warn', `Rechnung bezahlen: ${eur(o)}`, n + (r.faellig ? ` · fällig ${dDE(r.faellig)}` : '') + (skonto ? ` · ${fmt(r.skontoProzent)} % Skonto bis ${dDE(r.skontoBis)}` : ''), 'rechnung', r.id, skonto ? r.skontoBis : r.faellig);
+      else add('warn', `Rechnung bezahlen: ${eur(o)}`, n + (r.weg === 'geteilt' && bankOffen(r) ? ` · du ${eur(selbstOffen(r))}, Bank ${eur(bankOffen(r))}` : '') + (r.faellig ? ` · fällig ${dDE(r.faellig)}` : '') + (skonto ? ` · ${fmt(r.skontoProzent)} % Skonto bis ${dDE(r.skontoBis)}` : ''), 'rechnung', r.id, skonto ? r.skontoBis : r.faellig);
       if(!r.weg) add('warn', 'Festlegen, wie bezahlt wird (EK oder Bank)', n, 'rechnung', r.id, '');
     } else if(o < -0.004) add('warn', r.art === 'gutschrift' ? `Gutschrift noch nicht erhalten: ${eur(-o)}` : `Zu viel bezahlt: ${eur(-o)}`, n, 'rechnung', r.id, r.faellig);
     if(!r.dateien?.length) add('info', 'Rechnungsbeleg fehlt', n, 'rechnung', r.id, '', { typ:'rechnung', firmaId:r.firmaId, rechnungId:r.id });
@@ -150,7 +163,7 @@ function zeitstrahl(){
   const E = [], add = (datum, typ, t, sub, a, id, firmaId, dateien) => { if(datum) E.push({ datum, typ, t, sub, a, id, firmaId, dateien }); };
   for(const a of D.angebote){ const n = firmaName(a.firmaId); add(a.datum, 'angebot', `Angebot von ${n}`, eur(a.betrag), 'angebot', a.id, a.firmaId); if(a.status === 'beauftragt') add(a.entschiedenAm, 'angebot', `${n} beauftragt`, eur(a.betrag), 'angebot', a.id, a.firmaId); if(a.status === 'abgelehnt') add(a.entschiedenAm, 'angebot', `Angebot von ${n} abgesagt`, eur(a.betrag), 'angebot', a.id, a.firmaId); }
   for(const r of D.rechnungen){ const n = firmaName(r.firmaId); add(r.datum, 'rechnung', `${RARTEN[r.art] || 'Rechnung'} von ${n}`, eur(zahlbetrag(r)) + (r.beschreibung ? ' · ' + r.beschreibung : ''), 'rechnung', r.id, r.firmaId); if(r.faellig && r.faellig >= today() && offenVon(r) > 0.004) add(r.faellig, 'rechnung', `Rechnung von ${n} fällig`, eur(offenVon(r)), 'rechnung', r.id, r.firmaId); }
-  for(const z of D.zahlungen){ const r = byId('rechnungen', z.rechnungId); add(z.datum, 'zahlung', `Zahlung an ${firmaName(r?.firmaId)}`, `${eur(z.betrag)} · ${WEGE[z.weg]?.n || ''}`, 'zahlung', z.id, r?.firmaId); }
+  for(const z of D.zahlungen){ const r = byId('rechnungen', z.rechnungId); add(z.datum, 'zahlung', `Zahlung an ${firmaName(r?.firmaId)}`, `${eur(z.betrag)} · ${WEGE[z.weg]?.n || ''}${z.eigen ? ` (${eur(vorTeil(z))}), Rest Eigenkapital` : ''}`, 'zahlung', z.id, r?.firmaId); }
   for(const a of D.auftraege){ if(a.status !== 'entwurf') add(a.eingereichtAm, 'auszahlung', `Auszahlungsauftrag ${a.nr} eingereicht`, eur(auftragSumme(a)), 'auftrag', a.id); if(a.status === 'ausgezahlt') add(a.ausgezahltAm, 'auszahlung', `Bank hat ${a.nr} ausgezahlt`, eur(auftragSumme(a)), 'auftrag', a.id); }
   for(const f of D.foerderungen) for(const x of f.teile) for(const [k, t] of [['beantragt','beantragt'],['bewilligt','bewilligt'],['ausgezahlt','erhalten']]) add(x[k], 'foerder', `${PROG[f.programm].l} ${t}`, firmaName(f.firmaId) + (x.betrag && k !== 'beantragt' ? ' · ' + eur(x.betrag) : ''), 'foerder', f.id, f.firmaId);
   for(const p of D.punkte){ if(p.erledigtAm) add(p.erledigtAm, 'sonst', `Erledigt: ${p.titel}`, p.firmaId ? firmaName(p.firmaId) : '', 'punkt', p.id, p.firmaId); else if(p.faellig && p.faellig >= today()) add(p.faellig, 'sonst', `Geplant: ${p.titel}`, p.firmaId ? firmaName(p.firmaId) : '', 'punkt', p.id, p.firmaId); }

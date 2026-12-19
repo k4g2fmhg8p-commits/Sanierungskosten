@@ -68,7 +68,9 @@ function finanz(zahlungen = D.zahlungen){
 function firmaZahlen(id){
   const rs = D.rechnungen.filter(r => r.firmaId === id), ids = new Set(rs.map(r => r.id));
   const f = finanz(D.zahlungen.filter(z => ids.has(z.rechnungId)));
-  return { ...f, rs, berechnet: sum(rs, zahlbetrag), offen: sum(rs, offenVon), auftrag: sum(D.angebote.filter(a => a.firmaId === id && a.status === 'beauftragt'), a => a.betrag) };
+  return { ...f, rs, berechnet: sum(rs, zahlbetrag), offen: sum(rs, offenVon), auftrag: sum(D.angebote.filter(a => a.firmaId === id && a.status === 'beauftragt'), a => a.betrag),
+    /* alle Angebote außer den abgesagten */
+    angebot: sum(D.angebote.filter(a => a.firmaId === id && a.status !== 'abgelehnt'), a => a.betrag) };
 }
 const abgerechnet = a => sum(D.rechnungen.filter(r => r.angebotId === a.id), r => r.betrag);
 function massnahmeZahlen(m){

@@ -25,16 +25,18 @@ async function pdfBau(titel){
     async fertig(name){ const P = doc.getPages(); P.forEach((p, i) => { const s = `${pdfSafe(titel)} · Seite ${i + 1} von ${P.length}`; p.drawText(s, { x:W - R - font.widthOfTextAtSize(s, 7.5), y:18, size:7.5, font, color:grau }); }); return new File([await doc.save()], name, { type:'application/pdf' }); } };
   b.seite(); return b;
 }
-async function auftragPdf(a, mitBelegen){
-  const b = await pdfBau(`Auszahlungsauftrag ${a.nr}`); b.h1(`Auszahlungsauftrag ${a.nr}`);
+async function auftragPdf(a){
+  const b = await pdfBau(`Auszahlungsauftrag ${a.nr}`), U = ueberweisungen(a); b.h1(`Auszahlungsauftrag ${a.nr}`);
   b.p([SET.absender, SET.adresse && 'Objekt: ' + SET.adresse, SET.bank && 'Bank: ' + SET.bank, SET.darlehen && 'Darlehen: ' + SET.darlehen, 'Datum: ' + dDE(a.datum)].filter(Boolean).join('\n')); if(a.notiz) b.p(a.notiz);
-  for(const [art, t] of [['bank','Bitte direkt an die Firma überweisen'],['vorgestreckt','Von mir vorgestreckt, bitte an mich erstatten']]){ const L = a.positionen.filter(p => p.art === art); if(!L.length) continue; b.h2(t);
-    b.tab(art === 'bank' ? [['Firma',26],['Rechnung',16],['Datum',12],['Rechnungsbetrag',16,1],['IBAN',30],['Auszahlung',15,1]] : [['Firma',28],['Rechnung',18],['Datum',13],['Bezahlt am',13],['Rechnungsbetrag',16,1],['Auszahlung',15,1]], L.map(p => { const r = byId('rechnungen', p.rechnungId), f = byId('firmen', r.firmaId), z = byId('zahlungen', p.zahlungId); return art === 'bank' ? [f?.name, r.rnr || r.nr, dDE(r.datum), eur(zahlbetrag(r)), f?.iban, eur(p.betrag)] : [f?.name, r.rnr || r.nr, dDE(r.datum), dDE(z?.datum), eur(zahlbetrag(r)), eur(p.betrag)]; }), ['Summe','','','','',eur(sum(L, p => p.betrag))]); }
-  b.h2(`Gesamtbetrag: ${eur(auftragSumme(a))}`);
-  if(mitBelegen) for(const p of a.positionen){ const r = byId('rechnungen', p.rechnungId), z = byId('zahlungen', p.zahlungId), k = `${firmaName(r.firmaId)} · Rechnung ${r.rnr || r.nr}`; await b.belege(k, `${a.nr} · ${eur(p.betrag)}`, r.dateien); if(z) await b.belege(k, `Zahlungsbeleg vom ${dDE(z.datum)} · ${eur(z.betrag)}`, z.dateien); }
+  b.h2('Überweisungen'); b.tab([['Empfänger',40],['IBAN',38],['Betrag',18,1]], U.map(g => [g.name, g.iban ? ibanFmt(g.iban) : g.ref ? 'wie bei der Bank hinterlegt' : 'bitte ergänzen', eur(g.betrag)]), ['Gesamt','',eur(auftragSumme(a))]);
+  for(const g of U){ b.h2(g.ref ? `${REF}: ${eur(g.betrag)}` : `${g.name}: ${eur(g.betrag)}`); b.p(g.ref ? `Diese Rechnungen habe ich bereits bezahlt.${g.pos.every(x => x.z?.dateien?.length) ? ' Die Zahlungsnachweise liegen bei.' : ''}${g.iban ? '\nIBAN ' + ibanFmt(g.iban) : ''}` : g.iban ? 'IBAN ' + ibanFmt(g.iban) : 'IBAN bitte ergänzen'); 
+    b.tab(g.ref ? [['Firma',30],['Rechnung',18],['vom',13],['Bezahlt am',13],['Rechnungsbetrag',18,1],['Auszahlung',16,1]] : [['Rechnung',34],['vom',16],['Rechnungsbetrag',24,1],['Auszahlung',20,1]], g.pos.map(({ p, r, f, z }) => g.ref ? [f?.name, r.rnr || r.nr, dDE(r.datum), dDE(z?.datum), eur(zahlbetrag(r)), eur(p.betrag)] : [(g.namen.size > 1 ? f?.name + ' · ' : '') + (r.rnr || r.nr), dDE(r.datum), eur(zahlbetrag(r)), eur(p.betrag)]), g.ref ? ['Summe','','','','',eur(g.betrag)] : ['Summe','','',eur(g.betrag)]); }
+  /* Anlagen: jede Rechnung einmal, direkt dahinter der Zahlungsnachweis */
+  const drin = new Set();
+  for(const g of U) for(const { p, r, f, z } of g.pos){ const k = `${f?.name || ''} · Rechnung ${r.rnr || r.nr}`, ziel = g.ref ? REF : 'IBAN ' + ibanFmt(g.iban); if(!drin.has(r.id)){ drin.add(r.id); await b.belege(k, `${a.nr} · Auszahlung ${eur(p.betrag)} · ${ziel}`, r.dateien); } if(z) await b.belege(k, `${a.nr} · Nachweis der Zahlung vom ${dDE(z.datum)} über ${eur(z.betrag)} · ${REF}`, z.dateien); }
   return b.fertig(`Auszahlungsauftrag_${a.nr}.pdf`);
 }
-A.auftragPdf = async el => { toast('PDF wird erstellt …', 20000); const f = await auftragPdf(byId('auftraege', el.dataset.id), !!el.dataset.belege); toast('PDF ist fertig'); zeigeFertig(f); };
+A.auftragPdf = async el => { const a = byId('auftraege', el.dataset.id), x = auftragFehlt(a); if(x.length && !confirm(`Es fehlt noch:\n- ${x.join('\n- ')}\n\nPDF trotzdem erstellen?`)) return; toast('PDF wird erstellt …', 20000); const f = await auftragPdf(a); toast('PDF ist fertig'); zeigeFertig(f); };
 /* eigener Tipp nötig, weil iPhone und iPad das Teilen-Menü nur direkt nach einem Tippen öffnen */
 function zeigeFertig(f){ openModal({ render: () => ({ title:'PDF ist fertig', body:`<div class="card row jb"><b>${esc(f.name)}</b><span class="mut small">${groesse(f.size)}</span></div>`, foot: knopf('pdfTeilen','Teilen / Laden','pri') }) }, { f }); }
 A.pdfTeilen = () => teilen([F.f]);

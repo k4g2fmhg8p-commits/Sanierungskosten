@@ -92,6 +92,21 @@ const punktKey = p => [p.a, p.id, p.titel].join('|');
 const abgehakt = p => !!SET?.abgehakt?.[punktKey(p)];
 const ueberAngebotOk = a => Object.keys(SET?.abgehakt || {}).includes(['angebot', a.id, `${eur(r2(abgerechnet(a) - a.betrag))} über Angebot abgerechnet`].join('|'));
 
+/* Überweisungen eines Auszahlungsauftrags, zusammengefasst je IBAN.
+   Vorgestreckte Beträge gehen aufs Referenzkonto, alles andere an die IBAN der Firma. */
+const REF = 'Überweisen auf Referenzkonto';
+const ibanFmt = s => normIban(s).replace(/(.{4})(?=.)/g, '$1 ');
+function ibanOk(s){ const x = normIban(s); if(!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(x) || (x.startsWith('DE') && x.length !== 22)) return false; let r = 0; for(const c of x.slice(4) + x.slice(0, 4)) for(const z of String(parseInt(c, 36))) r = (r * 10 + +z) % 97; return r === 1; }
+function ueberweisungen(a){
+  const G = new Map();
+  for(const p of a.positionen || []){ const r = byId('rechnungen', p.rechnungId), f = byId('firmen', r?.firmaId), ref = p.art === 'vorgestreckt', iban = normIban(ref ? SET.refIban : f?.iban), key = ref ? 'ref' : iban || 'ohne' + f?.id;
+    if(!G.has(key)) G.set(key, { ref, iban, namen:new Set(), firmaId:f?.id, pos:[], betrag:0 });
+    const g = G.get(key); g.namen.add(ref ? REF : f?.name || '(ohne Firma)'); g.pos.push({ p, r, f, z:byId('zahlungen', p.zahlungId) }); g.betrag = r2(g.betrag + p.betrag); }
+  return [...G.values()].map(g => ({ ...g, name:[...g.namen].join(', ') })).sort((x, y) => x.ref - y.ref || x.name.localeCompare(y.name, 'de'));
+}
+/* Was fehlt, damit die Unterlagen für die Bank vollständig sind? */
+function auftragFehlt(a){ const X = []; for(const g of ueberweisungen(a)){ if(!g.ref && !g.iban) X.push(`IBAN von ${g.name}`); else if(!g.ref && !ibanOk(g.iban)) X.push(`gültige IBAN von ${g.name} (Prüfziffer stimmt nicht)`); for(const { r, f, z } of g.pos){ const n = `${f?.name || ''}${r?.rnr ? ', Nr. ' + r.rnr : ''}`; if(!r?.dateien?.length) X.push(`Rechnung ${n}`); if(z && !z.dateien?.length) X.push(`Zahlungsnachweis ${n}`); } } return [...new Set(X)]; }
+
 /* Offene Punkte: automatisch aus den Daten + eigene Einträge */
 function offenePunkte(){
   const P = [], add = (lvl, titel, sub, a, id, datum, mail) => P.push({ lvl, titel, sub, a, id, datum: datum || '', mail });

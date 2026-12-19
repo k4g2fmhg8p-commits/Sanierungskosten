@@ -84,6 +84,14 @@ function findeFirma(x){
     || D.firmen.find(f => { const a = normName(f.name), b = ' ' + n + ' '; return n.length > 4 && a.trim().length > 4 && (a.includes(b) || b.includes(a)); }) || null;
 }
 
+/* Automatische Hinweise, die man von Hand abhaken darf. Alles andere (Rechnung bezahlen, Auftrag einreichen …)
+   verschwindet von selbst, sobald es erledigt ist. Der Schlüssel enthält den Titel samt Betrag:
+   Ändert sich der Betrag, erscheint der Hinweis wieder. */
+const ABHAKBAR = /über Angebot abgerechnet|beleg fehlt|Zu viel bezahlt|Bescheinigung für|Nachweise für|Förderfrist|-Antrag \d{4} stellen/;
+const punktKey = p => [p.a, p.id, p.titel].join('|');
+const abgehakt = p => !!SET?.abgehakt?.[punktKey(p)];
+const ueberAngebotOk = a => Object.keys(SET?.abgehakt || {}).includes(['angebot', a.id, `${eur(r2(abgerechnet(a) - a.betrag))} über Angebot abgerechnet`].join('|'));
+
 /* Offene Punkte: automatisch aus den Daten + eigene Einträge */
 function offenePunkte(){
   const P = [], add = (lvl, titel, sub, a, id, datum, mail) => P.push({ lvl, titel, sub, a, id, datum: datum || '', mail });
@@ -115,7 +123,8 @@ function offenePunkte(){
     if(!t.nachweis && !t.ausgezahlt && D.rechnungen.some(r => r.firmaId === f.firmaId && (r.art === 'schluss' || r.art === 'rechnung'))) add('info', f.programm === 'steuer' ? 'Bescheinigung für den Steuerbonus anfordern' : 'Nachweise für die Förderung anfordern', n, 'foerder', f.id, '', { typ:'nachweis', firmaId:f.firmaId }); }
   for(const p of D.punkte) if(!p.erledigtAm) P.push({ lvl: p.faellig && tageBis(p.faellig) < 0 ? 'bad' : 'warn', titel:p.titel, sub:[p.firmaId && firmaName(p.firmaId), p.faellig && 'bis ' + dDE(p.faellig), p.notiz].filter(Boolean).join(' · '), a:'punkt', id:p.id, datum:p.faellig || '', eigen:true, mail:p.firmaId ? { typ:'frei', firmaId:p.firmaId, punkt:p.titel } : null });
   const w = { bad:0, warn:1, info:2 };
-  return P.sort((a, b) => w[a.lvl] - w[b.lvl] || (a.datum || '9').localeCompare(b.datum || '9'));
+  for(const p of P) p.hakbar = !p.eigen && ABHAKBAR.test(p.titel);
+  return P.filter(p => !(p.hakbar && abgehakt(p))).sort((a, b) => w[a.lvl] - w[b.lvl] || (a.datum || '9').localeCompare(b.datum || '9'));
 }
 
 /* Zeitstrahl */

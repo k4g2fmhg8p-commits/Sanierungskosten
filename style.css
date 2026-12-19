@@ -156,3 +156,9 @@ dl.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-siz
 .sec b,.row>b{white-space:nowrap}#toast{width:max-content}
 @media(max-width:820px){.acts .btn{flex:1 1 auto;padding-inline:10px}.top .acts{max-width:100%}#ov{padding-bottom:0}#sheet{min-height:calc(100vh - 20px);min-height:calc(100dvh - 20px - env(safe-area-inset-top));display:flex;flex-direction:column;border-radius:16px 16px 0 0}#sheet .sb{flex:1}#sheet .sf{border-radius:0}}
 @media(max-width:480px){#vw .vk{gap:6px}#vw .vk .btn{padding-inline:10px}}
+/* Dialog: nur der Inhalt scrollt. Oben Abstand, weil iPadOS den Bereich unter der Statusleiste unscharf zeichnet. */
+#ov{overflow:hidden;padding:calc(20px + env(safe-area-inset-top)) 12px calc(20px + env(safe-area-inset-bottom))}
+#sheet{display:flex;flex-direction:column;min-height:0;max-height:100%;overflow:hidden}
+#sheet .sh,#sheet .sf{position:static;flex:none}#sheet .sf{padding-bottom:12px}#sheet .sb{flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+@media(min-width:821px){#ov{padding-top:calc(44px + env(safe-area-inset-top))}}
+@media(max-width:820px){#ov{padding-bottom:0}#sheet{height:100%}#sheet .sf{padding-bottom:calc(12px + env(safe-area-inset-bottom))}}

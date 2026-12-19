@@ -27,3 +27,6 @@ Dafür ist ein eigener API-Schlüssel nötig. Er bleibt im Browser und ist nicht
 - `lib/` pdf-lib und JSZip (MIT-Lizenz), pdf.js (Apache-2.0)
 
 Die Förderrechnung liefert Höchstwerte zur Orientierung und ersetzt keine Beratung.
+
+## Vor dem Hochladen
+`python3 werkzeug/version.py` ausführen, damit alle Geräte sofort eine einheitliche Version laden.

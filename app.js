@@ -39,16 +39,18 @@ function render(){
 function rerender(){ const y = window.scrollY; render(); window.scrollTo(0, y); }
 
 /* ---------- Dialoge (stapelbar: zurück zum vorherigen) ---------- */
-function openModal(m, f = {}){ if(M) stapel.push({ M, F, y: document.getElementById('ov').scrollTop }); M = m; F = f; drawModal(); const o = document.getElementById('ov'); o.classList.add('open'); o.scrollTop = 0; document.body.style.overflow = 'hidden'; }
+/* gescrollt wird nur der Inhalt, Kopf und Fuß des Dialogs stehen fest */
+const mScroll = y => { const b = document.querySelector('#sheet .sb'); if(b && y !== undefined) b.scrollTop = y; return b ? b.scrollTop : 0; };
+function openModal(m, f = {}){ if(M) stapel.push({ M, F, y: mScroll() }); M = m; F = f; drawModal(); document.getElementById('ov').classList.add('open'); mScroll(0); document.body.style.overflow = 'hidden'; }
 function drawModal(){
-  if(!M) return; const r = M.render(), sh = document.getElementById('sheet'), ov = document.getElementById('ov'), st = ov.scrollTop;
+  if(!M) return; const r = M.render(), sh = document.getElementById('sheet'), st = mScroll();
   sh.innerHTML = `<div class="sh"><h2>${r.title}</h2><button class="btn sm" data-a="closeModal" aria-label="${stapel.length ? 'Zurück' : 'Schließen'}">${stapel.length ? 'Zurück' : ic('x',18)}</button></div><div class="sb">${r.body}</div>${r.foot ? `<div class="sf">${r.foot}</div>` : ''}`;
-  ov.scrollTop = st; fillThumbs(sh);
+  mScroll(st); fillThumbs(sh);
 }
 async function closeModal(force){
   if(M && M.onClose && !force && (await M.onClose()) === false) return false;
   const p = stapel.pop();
-  if(p){ M = p.M; F = p.F; drawModal(); document.getElementById('ov').scrollTop = p.y; }
+  if(p){ M = p.M; F = p.F; drawModal(); mScroll(p.y); }
   else { M = null; F = {}; document.getElementById('ov').classList.remove('open'); document.body.style.overflow = ''; }
 }
 async function alleZu(){ stapel.length = 0; await closeModal(true); }

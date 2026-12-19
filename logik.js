@@ -43,6 +43,12 @@ const bankGezahlt = r => sum(zahlungenVon(r).filter(z => z.weg === 'bank'), z =>
 /* Wie viel vom offenen Betrag soll die Bank direkt zahlen, wie viel zahle ich selbst? */
 const bankOffen = r => r.weg === 'bank' ? offenVon(r) : r.weg === 'geteilt' ? Math.max(0, Math.min(offenVon(r), r2(anteil(r, 'bank') - bankGezahlt(r)))) : 0;
 const selbstOffen = r => r2(offenVon(r) - bankOffen(r));
+/* Anteil einer Rechnung an einem Bezahlweg: {betrag, offen}. Geteilt: laut Aufteilung, sonst gezahlte Teile plus offener Rest. */
+function wegAnteil(r, w){
+  const gez = sum(zahlungenVon(r), z => w === 'bank' ? (z.weg === 'bank' ? z.betrag : 0) : w === 'vorgestreckt' ? vorTeil(z) : z.weg === 'bank' ? 0 : z.betrag - vorTeil(z));
+  if(r.weg === 'geteilt') return { betrag:anteil(r, w), offen:w === 'bank' ? bankOffen(r) : Math.max(0, r2(anteil(r, w) - gez)) };
+  const offen = r.weg === w ? offenVon(r) : 0; return { betrag:r2(gez + offen), offen };
+}
 /* Zahlungen, die an einem Auszahlungsauftrag hängen, dürfen nicht still umgebucht werden */
 const zahlungFest = z => !!z.auftragId || inAuftragZ(z) > 0;
 /* Rechnung und eingetragene Zahlungen nennen verschiedene Bezahlwege */

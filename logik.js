@@ -112,7 +112,7 @@ function findeFirma(x){
 /* Automatische Hinweise, die man von Hand abhaken darf. Alles andere (Rechnung bezahlen, Auftrag einreichen …)
    verschwindet von selbst, sobald es erledigt ist. Der Schlüssel enthält den Titel samt Betrag:
    Ändert sich der Betrag, erscheint der Hinweis wieder. */
-const ABHAKBAR = /über Angebot abgerechnet|beleg fehlt|Zu viel bezahlt|Bescheinigung für|Nachweise für|Förderfrist|-Antrag \d{4} stellen/;
+const ABHAKBAR = /über Angebot abgerechnet|über Schätzung|beleg fehlt|Zu viel bezahlt|Bescheinigung für|Nachweise für|Förderfrist|-Antrag \d{4} stellen/;
 const punktKey = p => [p.a, p.id, p.titel].join('|');
 const abgehakt = p => !!SET?.abgehakt?.[punktKey(p)];
 const ueberAngebotOk = a => Object.keys(SET?.abgehakt || {}).includes(['angebot', a.id, `${eur(r2(abgerechnet(a) - a.betrag))} über Angebot abgerechnet`].join('|'));
@@ -162,6 +162,7 @@ function offenePunkte(){
     if(f.programm !== 'steuer' && !t.beantragt && !t.ausgezahlt){ const auftrag = D.angebote.some(a => a.firmaId === f.firmaId && a.status === 'beauftragt'); add(auftrag ? 'bad' : 'warn', `${PROG[f.programm].n}-Antrag ${t.jahr} stellen`, n + (auftrag ? ' · schon beauftragt: Hängt der Vertrag an der Förderzusage?' : ' · vor Beginn der Arbeiten'), 'foerder', f.id, t.jahr > +today().slice(0,4) ? t.jahr + '-01-01' : today()); }
     if(t.frist && !t.ausgezahlt && tageBis(t.frist) <= 90) add(tageBis(t.frist) < 0 ? 'bad' : 'warn', 'Förderfrist beachten', `${n} · ${dDE(t.frist)}`, 'foerder', f.id, t.frist);
     if(!t.nachweis && !t.ausgezahlt && D.rechnungen.some(r => r.firmaId === f.firmaId && (r.art === 'schluss' || r.art === 'rechnung'))) add('info', f.programm === 'steuer' ? 'Bescheinigung für den Steuerbonus anfordern' : 'Nachweise für die Förderung anfordern', n, 'foerder', f.id, '', { typ:'nachweis', firmaId:f.firmaId }); }
+  for(const s of D.schaetzungen){ const z = schaetzZahlen(s), d = r2(z.ist - s.betrag); if(d > .5 && !z.beauftragt) add('warn', `${eur(d)} über Schätzung`, `#${s.name} · geschätzt ${eur(s.betrag)}`, 'schaetzung', s.id, ''); }
   for(const p of D.punkte) if(!p.erledigtAm) P.push({ lvl: p.faellig && tageBis(p.faellig) < 0 ? 'bad' : 'warn', titel:p.titel, sub:[p.firmaId && firmaName(p.firmaId), p.faellig && 'bis ' + dDE(p.faellig), p.notiz].filter(Boolean).join(' · '), a:'punkt', id:p.id, datum:p.faellig || '', eigen:true, mail:p.firmaId ? { typ:'frei', firmaId:p.firmaId, punkt:p.titel } : null });
   const w = { bad:0, warn:1, info:2 };
   for(const p of P) p.hakbar = !p.eigen && ABHAKBAR.test(p.titel);

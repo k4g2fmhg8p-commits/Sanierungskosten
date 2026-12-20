@@ -1,14 +1,15 @@
 /* Grundfunktionen: lokaler Speicher (IndexedDB), Formatierung, Dateien – übernommen aus der Vereinskasse */
-const COLLS = ['settings','firmen','massnahmen','angebote','rechnungen','zahlungen','auftraege','foerderungen','punkte','ereignisse','eingang','log'];
+const COLLS = ['settings','firmen','massnahmen','angebote','rechnungen','zahlungen','auftraege','foerderungen','schaetzungen','punkte','ereignisse','eingang','log'];
 class LocalAdapter {
   constructor(name){ this.name = name; }
   open(){
     return new Promise((res, rej) => {
       if(!('indexedDB' in window)) return rej(new Error('Dieser Browser hat keinen lokalen Speicher (IndexedDB).'));
       const to = setTimeout(() => rej(new Error('Der lokale Speicher antwortet nicht.')), 5000);
-      let r; try { r = indexedDB.open(this.name, 1); } catch(e){ clearTimeout(to); return rej(e); }
+      let r; try { r = indexedDB.open(this.name, 2); /* bei neuen Bereichen in COLLS hochzählen, vorhandene Daten bleiben erhalten */ } catch(e){ clearTimeout(to); return rej(e); }
       r.onupgradeneeded = () => { const d = r.result; for(const c of [...COLLS,'files']) if(!d.objectStoreNames.contains(c)) d.createObjectStore(c,{keyPath:'id'}); };
-      r.onsuccess = () => { clearTimeout(to); this.db = r.result; res(); };
+      r.onblocked = () => { clearTimeout(to); rej(new Error('Die App ist noch in einem anderen Fenster oder Tab offen. Bitte dort schließen und hier neu laden.')); };
+      r.onsuccess = () => { clearTimeout(to); this.db = r.result; this.db.onversionchange = () => this.db.close(); res(); };
       r.onerror = () => { clearTimeout(to); rej(r.error || new Error('Speicher nicht verfügbar')); };
     });
   }

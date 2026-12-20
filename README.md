@@ -21,6 +21,7 @@ Dafür ist ein eigener API-Schlüssel nötig. Er bleibt im Browser und ist nicht
 ## Aufbau
 - `logik.js` Geldfluss, Summen, offene Punkte, Zeitstrahl
 - `foerderung.js` Förderregeln (Objekt `REGELN`, mit Stand und Quellen) und Jahresaufteilung
+- `schaetzung.js` eigene Schätzungen mit Tags
 - `ki.js` Belegerkennung · `pdf.js` PDF-Ausgaben · `sicherung.js` Sichern und Laden
 - `app.js` Oberfläche · `core.js` Speicher und Hilfen
 - `ansicht.js` Belegansicht mit allen PDF-Seiten

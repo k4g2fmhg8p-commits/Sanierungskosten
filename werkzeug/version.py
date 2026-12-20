@@ -4,7 +4,7 @@ Schreibt eine gemeinsame Versionsnummer an alle Programmdateien (index.html und 
 So lädt die App nie alte und neue Dateien gemischt aus dem Zwischenspeicher."""
 import hashlib, pathlib, re
 W = pathlib.Path(__file__).resolve().parent.parent
-D = ['style.css','core.js','logik.js','ki.js','app.js','ansicht.js','foerderung.js','pdf.js','sicherung.js','lib/pdf-lib.js','lib/jszip.js']
+D = ['style.css','core.js','logik.js','ki.js','app.js','ansicht.js','schaetzung.js','foerderung.js','pdf.js','sicherung.js','lib/pdf-lib.js','lib/jszip.js']
 h = hashlib.sha256()
 ix, sw = (W/'index.html').read_text('utf8'), (W/'sw.js').read_text('utf8')
 for d in D: h.update((W/d).read_bytes())

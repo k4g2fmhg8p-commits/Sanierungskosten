@@ -6,7 +6,8 @@ offene Punkte, Zeitstrahl und vorformulierte E-Mails.
 
 ## Wo liegen die Daten?
 **Nur auf dem Gerät**, in der Datenbank des Browsers (IndexedDB). Dieses Repository enthält nur das Programm.
-Gesichert wird über `Sanierung_Daten.zip` (alle Daten, Belege und der Gesamtausdruck als PDF),
+Optional synchronisiert die App alles automatisch über ein eigenes Supabase-Projekt (siehe unten).
+Ohne Cloud wird über `Sanierung_Daten.zip` gesichert (alle Daten, Belege und der Gesamtausdruck als PDF),
 zum Beispiel in iCloud Drive. Die App fragt beim Öffnen nach dem Datenstand.
 
 Ausnahme: Für die automatische Erkennung wird der jeweilige Beleg an die Claude-API (Anthropic) geschickt.
@@ -21,8 +22,9 @@ Dafür ist ein eigener API-Schlüssel nötig. Er bleibt im Browser und ist nicht
 ## Aufbau
 - `logik.js` Geldfluss, Summen, offene Punkte, Zeitstrahl
 - `foerderung.js` Förderregeln (Objekt `REGELN`, mit Stand und Quellen) und Jahresaufteilung
+- `scanner.js` Kamera-Scan mit Randerkennung, mehrere Seiten zu einer PDF
 - `schaetzung.js` eigene Schätzungen mit Tags
-- `onedrive.js` automatische Sicherung in OneDrive (nur App-Ordner)
+- `cloud.js` automatische Synchronisierung über das eigene Supabase-Projekt
 - `ki.js` Belegerkennung · `pdf.js` PDF-Ausgaben · `sicherung.js` Sichern und Laden
 - `app.js` Oberfläche · `core.js` Speicher und Hilfen
 - `ansicht.js` Belegansicht mit allen PDF-Seiten
@@ -32,3 +34,40 @@ Die Förderrechnung liefert Höchstwerte zur Orientierung und ersetzt keine Bera
 
 ## Vor dem Hochladen
 `python3 werkzeug/version.py` ausführen, damit alle Geräte sofort eine einheitliche Version laden.
+
+## Cloud-Synchronisierung mit Supabase einrichten
+Nur für dich: Ein Konto, keine Selbstregistrierung, und Regeln in der Datenbank erlauben jedem Konto nur seinen eigenen Ordner.
+
+1. Auf supabase.com ein **neues Projekt** anlegen, Name z. B. `Sanierung`, Region **Central EU (Frankfurt)**.
+   Das Datenbank-Passwort sicher ablegen, die App braucht es nicht.
+2. **SQL Editor › New query**, folgenden Text einfügen und **Run**:
+
+```sql
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('sanierung', 'sanierung', false, 52428800)
+on conflict (id) do nothing;
+
+create policy "sanierung lesen" on storage.objects for select to authenticated
+  using (bucket_id = 'sanierung' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "sanierung anlegen" on storage.objects for insert to authenticated
+  with check (bucket_id = 'sanierung' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "sanierung ändern" on storage.objects for update to authenticated
+  using (bucket_id = 'sanierung' and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (bucket_id = 'sanierung' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "sanierung löschen" on storage.objects for delete to authenticated
+  using (bucket_id = 'sanierung' and (storage.foldername(name))[1] = (select auth.uid())::text);
+```
+
+3. **Authentication › Users › Add user › Create new user**: deine E-Mail und ein starkes Passwort,
+   Haken bei **Auto Confirm User**.
+4. **Authentication › Sign In / Providers**: **Allow new users to sign up** ausschalten und speichern.
+   Danach kann sich niemand sonst ein Konto anlegen.
+5. **Project Settings › API Keys**: den **Publishable key** kopieren (`sb_publishable_…`), dazu unter
+   **Data API** bzw. **Connect** die **Project URL** (`https://….supabase.co`). Beide sind nicht geheim.
+   Den **Secret key** niemals in die App eintragen.
+6. In der App: **Einstellungen › Automatisch in der Cloud sichern › Mit Supabase verbinden**,
+   URL, Publishable key, E-Mail und Passwort eintragen. Auf dem zweiten Gerät genauso:
+   Ist es noch leer, lädt es automatisch den Stand aus der Cloud.
+
+Hinweise: Projekte im kostenlosen Tarif werden nach einer Woche ohne Nutzung pausiert. Die App meldet dann,
+dass Supabase nicht erreichbar ist, im Dashboard genügt **Restore**. Einzelne Belege dürfen höchstens 50 MB groß sein.

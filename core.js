@@ -127,8 +127,8 @@ function download(blob, name){
 }
 function safeName(s){ return String(s).normalize('NFC').replace(/[ä]/g,'ae').replace(/[ö]/g,'oe').replace(/[ü]/g,'ue').replace(/[Ä]/g,'Ae').replace(/[Ö]/g,'Oe').replace(/[Ü]/g,'Ue').replace(/ß/g,'ss').normalize('NFKD').replace(/[^\w.\- ]+/g,'').replace(/\s+/g,'_'); }
 function printHtml(html){ const p = document.getElementById('print'); p.innerHTML = html; document.body.classList.add('printing'); setTimeout(() => { window.print(); setTimeout(() => document.body.classList.remove('printing'), 500); }, 50); }
-function pickFiles(accept, multiple){
-  return new Promise(res => { const i = document.getElementById('filepick'); i.value = ''; i.accept = accept; i.multiple = !!multiple; i.onchange = () => res([...i.files]); i.click(); });
+function pickFiles(accept, multiple, kamera){
+  return new Promise(res => { const i = document.getElementById('filepick'); i.value = ''; i.accept = accept; i.multiple = !!multiple; if(kamera) i.setAttribute('capture', 'environment'); else i.removeAttribute('capture'); i.onchange = () => res([...i.files]); i.click(); });
 }
 
 /* ---------- Ersteinrichtung ---------- */

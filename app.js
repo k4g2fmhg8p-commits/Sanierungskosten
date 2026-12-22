@@ -206,8 +206,12 @@ function firmenTabelle(){
 }
 
 /* ---------- Hochladen, Eingang, KI ---------- */
-A.upload = async () => {
-  const fs = await pickFiles(AKZEPT, true); if(!fs.length) return;
+/* Hochladen: Kamera-Scan (mehrseitig) oder vorhandene Dateien */
+A.upload = () => openModal({ render: () => ({ title:'Beleg hinzufügen', body:`<div class="list">
+  <div class="li" data-a="scanStart">${ic('cam', 24)}<div class="main"><div class="t1">Mit der Kamera scannen</div><div class="t2 w">Mehrere Seiten, Ränder werden erkannt und begradigt</div></div></div>
+  <div class="li" data-a="uploadDateien">${ic('beleg', 24)}<div class="main"><div class="t1">Dateien oder Fotos wählen</div><div class="t2 w">PDF oder Bilder, auch mehrere</div></div></div></div>` }) });
+A.uploadDateien = async () => {
+  await closeModal(true); const fs = await pickFiles(AKZEPT, true); if(!fs.length) return;
   if(fs.length === 1) return eingangNeu([fs]);
   openModal({ render: () => ({ title:`${fs.length} Dateien`, body:'<p style="margin:0">Gehören die Dateien zusammen?</p>', foot: knopf('upEins','Seiten eines Belegs','',{ einmal:'' }) + knopf('upViele','Lauter einzelne Belege','pri',{ einmal:'' }) }) }, { fs });
 };

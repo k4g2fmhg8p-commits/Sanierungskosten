@@ -3,9 +3,9 @@
    Alle Programmdateien tragen dieselbe VERSION (siehe werkzeug/version.py) und werden am
    Zwischenspeicher des Browsers vorbei geladen, damit nie zwei Versionen gemischt laufen.
    Die Daten liegen NICHT hier, sondern in der Datenbank des Browsers (IndexedDB). */
-const VERSION = 'e949e32505';
+const VERSION = 'fd7a5e2223';
 const CACHE = 'sanierung-' + VERSION;
-const PROGRAMM = ['style.css', 'core.js', 'logik.js', 'ki.js', 'app.js', 'ansicht.js', 'schaetzung.js', 'foerderung.js', 'pdf.js', 'sicherung.js', 'lib/pdf-lib.js', 'lib/jszip.js'].map(d => `./${d}?v=${VERSION}`);
+const PROGRAMM = ['style.css', 'core.js', 'logik.js', 'ki.js', 'app.js', 'ansicht.js', 'schaetzung.js', 'foerderung.js', 'pdf.js', 'onedrive.js', 'sicherung.js', 'lib/pdf-lib.js', 'lib/jszip.js'].map(d => `./${d}?v=${VERSION}`);
 const REST = ['./', './index.html', './lib/pdfjs/pdf.js', './lib/pdfjs/pdf.worker.js', './lib/pdfjs/fonts/LiberationSans-Regular.ttf', './lib/pdfjs/fonts/LiberationSans-Bold.ttf', './lib/pdfjs/fonts/FoxitFixed.pfb', './lib/pdfjs/fonts/FoxitFixedBold.pfb', './lib/pdfjs/wasm/jbig2.wasm', './lib/pdfjs/wasm/openjpeg.wasm', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll([...PROGRAMM, ...REST].map(u => new Request(u, { cache:'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

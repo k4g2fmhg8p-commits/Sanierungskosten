@@ -48,11 +48,13 @@ async function save(c, o, aktion){
   const i = D[c].findIndex(x => x.id === o.id); if(i < 0) D[c].push(o); else D[c][i] = o;
   await store.put(c, Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith('_'))));
   if(aktion && c !== 'log') await logIt(aktion, c, o.id);
+  if(c !== 'log') globalThis.aenderung?.();
   return o;
 }
 async function remove(c, id, aktion){
   D[c] = D[c].filter(o => o.id !== id); await store.del(c, id);
   if(aktion) await logIt(aktion, c, id);
+  globalThis.aenderung?.();
 }
 async function logIt(aktion, coll, objId){
   const e = { id: uid(), ts: nowIso(), aktion, coll, objId };

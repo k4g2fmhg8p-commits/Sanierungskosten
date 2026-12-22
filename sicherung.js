@@ -8,7 +8,7 @@ function syncMeta(){ try { return JSON.parse(localStorage.getItem(SYNC_KEY)) || 
 function setSyncMeta(m){ try { localStorage.setItem(SYNC_KEY, JSON.stringify(m)); } catch(_){} }
 function datenStand(){ let m = ''; for(const c of COLLS) for(const o of D[c]){ const t = o.updatedAt || o.ts || ''; if(t > m) m = t; } return m; }
 function ungesichert(){ const s = datenStand(), m = syncMeta(); if(!s) return 0; return !m.stand || s > m.stand ? Math.max(1, D.log.filter(l => l.ts > (m.stand || '')).length) : 0; }
-function syncBanner(){ const n = ungesichert(); if(!n || !(D.firmen.length || D.eingang.length || D.massnahmen.length)) return ''; return `<div class="note warn row jb wrap" style="margin-bottom:12px"><span><b>${n === 1 ? '1 Änderung' : n + ' Änderungen'} noch nicht gesichert.</b> Vor dem Schließen bitte sichern.</span>${knopf('syncSave','Jetzt sichern','sm pri')}</div>`; }
+function syncBanner(){ if(typeof odAktiv === 'function' && odAktiv()) return odBanner(); const n = ungesichert(); if(!n || !(D.firmen.length || D.eingang.length || D.massnahmen.length)) return ''; return `<div class="note warn row jb wrap" style="margin-bottom:12px"><span><b>${n === 1 ? '1 Änderung' : n + ' Änderungen'} noch nicht gesichert.</b> Vor dem Schließen bitte sichern.</span>${knopf('syncSave','Jetzt sichern','sm pri')}</div>`; }
 
 async function buildDataZip(pdf){
   const zip = new JSZip(), stand = datenStand(), data = { app:'sanierungskosten', version:1, erstellt:nowIso(), stand, daten:{} }, meta = {};
@@ -57,13 +57,13 @@ const syncZeilen = () => { const m = syncMeta(); return kv([['Stand auf diesem G
 function syncStart(){ if(!SET?.eingerichtet || M) return; const u = ungesichert();
   openModal({ render: () => ({ title:'Datenstand laden?', body:`<div class="stack"><p style="margin:0">Lade die Datei <b>${SYNC_DATEI}</b>, wenn du zuletzt auf einem anderen Gerät gearbeitet hast.</p><div class="card">${syncZeilen()}</div>${u ? '<div class="note warn small">Auf diesem Gerät gibt es ungesicherte Änderungen. Bitte zuerst sichern.</div>' : ''}</div>`, foot: knopf('closeModal','Mit Gerätestand weiter', u ? '' : 'pri') + (u ? knopf('syncErst','Erst sichern','pri') : '') + knopf('syncLoad','Datei laden') }) }); }
 A.syncErst = async () => { await closeModal(true); await A.syncSave(); };
-const sicherungKarte = () => `<div class="card stack"><h2>Datensicherung</h2>${syncZeilen()}<div class="row wrap">${knopf('syncSave','Jetzt sichern','pri')}${knopf('syncLoad','Datei laden')}${knopf('gesamtPdf','Nur Gesamtausdruck (PDF)')}</div><p class="xs mut" style="margin:0">Die App fragt bei jedem Öffnen nach dem Datenstand und erinnert an ungesicherte Änderungen.</p></div>`;
-window.addEventListener('beforeunload', e => { if(SET && ungesichert()){ e.preventDefault(); e.returnValue = ''; } });
-let versteckt = 0; document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') versteckt = Date.now(); else if(versteckt && Date.now() - versteckt > 2 * 3600e3) syncStart(); });
+const sicherungKarte = () => odKarte() + `<div class="card stack"><h2>${odAktiv() ? 'Zusätzlich als Datei sichern' : 'Datensicherung'}</h2>${syncZeilen()}<div class="row wrap">${knopf('syncSave','Jetzt sichern','pri')}${knopf('syncLoad','Datei laden')}${knopf('gesamtPdf','Nur Gesamtausdruck (PDF)')}</div><p class="xs mut" style="margin:0">${odAktiv() ? 'Nur nötig, wenn du eine Kopie außerhalb von OneDrive willst, z. B. mit Gesamtausdruck.' : 'Die App fragt bei jedem Öffnen nach dem Datenstand und erinnert an ungesicherte Änderungen.'}</p></div>`;
+window.addEventListener('beforeunload', e => { if(SET && ungesichert() && !(odAktiv() && OD.zustand === '')){ e.preventDefault(); e.returnValue = ''; } });
+let versteckt = 0; document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') versteckt = Date.now(); else if(versteckt && Date.now() - versteckt > (odAktiv() ? 600e3 : 2 * 3600e3)){ if(odAktiv()) odBeimStart(); else syncStart(); } });
 
 /* ---------- Start ---------- */
 (async () => {
-  try { await loadAll(); } catch(e){ document.getElementById('main').innerHTML = `<div class="card"><h2>Speicher nicht verfügbar</h2><p>${esc(e.message)} Bitte die Seite nicht im privaten Modus öffnen.</p></div>`; return; }
+  try { await loadAll(); await odRueckkehr(); } catch(e){ document.getElementById('main').innerHTML = `<div class="card"><h2>Speicher nicht verfügbar</h2><p>${esc(e.message)} Bitte die Seite nicht im privaten Modus öffnen.</p></div>`; return; }
   for(const e of D.eingang) if(e.status === 'liest') e.status = kiKey() ? 'fehler' : 'manuell', e.fehler = 'Das Lesen wurde unterbrochen.';
-  render(); syncStart(); if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(r => r.update()).catch(() => {});
+  render(); if(OD.neuVerbunden) toast('Mit OneDrive verbunden', 3000); if(!(await odBeimStart())) syncStart(); if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(r => r.update()).catch(() => {});
 })();

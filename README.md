@@ -36,17 +36,24 @@ Die Förderrechnung liefert Höchstwerte zur Orientierung und ersetzt keine Bera
 `python3 werkzeug/version.py` ausführen, damit alle Geräte sofort eine einheitliche Version laden.
 
 ## Cloud-Synchronisierung mit Supabase einrichten
-Nur für dich: Ein Konto, keine Selbstregistrierung, und Regeln in der Datenbank erlauben jedem Konto nur seinen eigenen Ordner.
+Nur für dich: ein Konto, keine Selbstregistrierung, und Regeln in der Datenbank erlauben jedem Konto nur seine eigenen Daten.
+iPad und iPhone können gleichzeitig benutzt werden: Jeder Eintrag wird einzeln abgeglichen, Änderungen erscheinen
+sofort auf dem anderen Gerät. Wird derselbe Eintrag auf beiden Geräten geändert, gilt die spätere Änderung.
 
 1. Auf supabase.com ein **neues Projekt** anlegen, Name z. B. `Sanierung`, Region **Central EU (Frankfurt)**.
    Das Datenbank-Passwort sicher ablegen, die App braucht es nicht.
-2. **SQL Editor › New query**, folgenden Text einfügen und **Run**:
+2. **SQL Editor › New query**, folgenden Text einfügen und **Run**. Der Text kann gefahrlos mehrmals ausgeführt werden.
 
 ```sql
+-- Teil 1: privater Speicher für die Belege, jedes Konto nur im eigenen Ordner
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('sanierung', 'sanierung', false, 52428800)
 on conflict (id) do nothing;
 
+drop policy if exists "sanierung lesen" on storage.objects;
+drop policy if exists "sanierung anlegen" on storage.objects;
+drop policy if exists "sanierung ändern" on storage.objects;
+drop policy if exists "sanierung löschen" on storage.objects;
 create policy "sanierung lesen" on storage.objects for select to authenticated
   using (bucket_id = 'sanierung' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy "sanierung anlegen" on storage.objects for insert to authenticated
@@ -56,8 +63,52 @@ create policy "sanierung ändern" on storage.objects for update to authenticated
   with check (bucket_id = 'sanierung' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy "sanierung löschen" on storage.objects for delete to authenticated
   using (bucket_id = 'sanierung' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- Teil 2: Tabelle mit allen Einträgen (Firmen, Rechnungen, Zahlungen …), je Eintrag eine Zeile
+create table if not exists public.eintraege (
+  uid       uuid not null default auth.uid() references auth.users on delete cascade,
+  coll      text not null,
+  id        text not null,
+  data      jsonb,
+  geloescht boolean not null default false,
+  geraet    text,
+  nr        bigint not null default 0,
+  geaendert timestamptz not null default now(),
+  primary key (uid, coll, id)
+);
+create index if not exists eintraege_uid_nr on public.eintraege (uid, nr);
+create sequence if not exists public.eintraege_nr_seq;
+
+-- laufende Nummer je Änderung; ein älterer Stand überschreibt nie einen neueren
+create or replace function public.eintraege_vor_speichern() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and coalesce(old.data->>'updatedAt', '') > coalesce(new.data->>'updatedAt', '') then
+    return null;
+  end if;
+  new.nr := nextval('public.eintraege_nr_seq');
+  new.geaendert := now();
+  return new;
+end $$;
+drop trigger if exists eintraege_vor_speichern on public.eintraege;
+create trigger eintraege_vor_speichern before insert or update on public.eintraege
+  for each row execute function public.eintraege_vor_speichern();
+
+alter table public.eintraege enable row level security;
+drop policy if exists "eigene eintraege" on public.eintraege;
+create policy "eigene eintraege" on public.eintraege for all to authenticated
+  using (uid = (select auth.uid())) with check (uid = (select auth.uid()));
+grant select, insert, update, delete on public.eintraege to authenticated;
+revoke all on public.eintraege from anon;
+
+-- Live-Benachrichtigung an die anderen Geräte
+do $$ begin
+  alter publication supabase_realtime add table public.eintraege;
+exception when duplicate_object then null;
+end $$;
 ```
 
+   Unten muss **Success. No rows returned** stehen.
 3. **Authentication › Users › Add user › Create new user**: deine E-Mail und ein starkes Passwort,
    Haken bei **Auto Confirm User**.
 4. **Authentication › Sign In / Providers**: **Allow new users to sign up** ausschalten und speichern.
@@ -67,7 +118,10 @@ create policy "sanierung löschen" on storage.objects for delete to authenticate
    Den **Secret key** niemals in die App eintragen.
 6. In der App: **Einstellungen › Automatisch in der Cloud sichern › Mit Supabase verbinden**,
    URL, Publishable key, E-Mail und Passwort eintragen. Auf dem zweiten Gerät genauso:
-   Ist es noch leer, lädt es automatisch den Stand aus der Cloud.
+   Ist es noch leer, holt es automatisch alle Daten aus der Cloud. Hat es schon eigene Daten,
+   werden beide Stände Eintrag für Eintrag zusammengeführt.
 
 Hinweise: Projekte im kostenlosen Tarif werden nach einer Woche ohne Nutzung pausiert. Die App meldet dann,
 dass Supabase nicht erreichbar ist, im Dashboard genügt **Restore**. Einzelne Belege dürfen höchstens 50 MB groß sein.
+In den Einstellungen zeigt **● Live verbunden**, dass Änderungen sofort ankommen. Ohne Live-Verbindung
+gleicht die App alle 20 Sekunden und beim Öffnen ab.

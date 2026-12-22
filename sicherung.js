@@ -32,10 +32,11 @@ async function importData({ data, dateien }){
 A.syncLoad = async () => {
   const [file] = await pickFiles('.zip,application/zip,application/x-zip-compressed', false); if(!file) return;
   const r = await readDataZip(file), lokal = datenStand(), offen = ungesichert(), fs = r.data.stand || '';
-  if(lokal && fs === lokal){ setSyncMeta({ ...syncMeta(), stand:lokal, geladen:nowIso() }); await alleZu(); toast('Schon aktuell, Stand ' + zeit(fs)); return render(); }
+  if(cloudAktiv() && !confirm('Die Cloud ist verbunden. Die Datei wird mit dem Cloud-Stand zusammengeführt: Einträge, die in der Cloud neuer sind, bleiben erhalten.\n\nFortfahren?')) return;
+  if(lokal && fs === lokal && !cloudAktiv()){ setSyncMeta({ ...syncMeta(), stand:lokal, geladen:nowIso() }); await alleZu(); toast('Schon aktuell, Stand ' + zeit(fs)); return render(); }
   if(lokal && offen && !confirm(`Achtung: Auf diesem Gerät gibt es ${offen} Änderung(en), die nicht gesichert sind.\n\nDatei: Stand ${zeit(fs)}\nGerät: Stand ${zeit(lokal)}\n\nBeim Laden gehen sie verloren. Trotzdem laden?`)) return;
   if(lokal && !offen && fs < lokal && !confirm(`Die Datei (Stand ${zeit(fs)}) ist älter als die Daten auf diesem Gerät (Stand ${zeit(lokal)}).\n\nTrotzdem die ältere Datei laden?`)) return;
-  toast('Datenstand wird geladen …', 20000); await importData(r); setSyncMeta({ stand:datenStand(), geladen:nowIso(), gesichert:r.data.erstellt }); await alleZu(); toast('Geladen, Stand ' + zeit(fs)); render();
+  toast('Datenstand wird geladen …', 20000); await importData(r); setSyncMeta({ ...syncMeta(), stand:datenStand(), geladen:nowIso(), gesichert:r.data.erstellt }); await alleZu(); await cloudNachImport(); toast('Geladen, Stand ' + zeit(fs)); render();
 };
 /* Die Dateinamen sind immer gleich, damit „Ersetzen“ die letzte Sicherung überschreibt. Ganz ohne Rückfrage geht das
    auf iPhone/iPad nicht: Safari lässt Web-Apps nicht selbst in Ordner schreiben. Herunterladen würde dort
@@ -58,8 +59,8 @@ function syncStart(){ if(!SET?.eingerichtet || M) return; const u = ungesichert(
   openModal({ render: () => ({ title:'Datenstand laden?', body:`<div class="stack"><p style="margin:0">Lade die Datei <b>${SYNC_DATEI}</b>, wenn du zuletzt auf einem anderen Gerät gearbeitet hast.</p><div class="card">${syncZeilen()}</div>${u ? '<div class="note warn small">Auf diesem Gerät gibt es ungesicherte Änderungen. Bitte zuerst sichern.</div>' : ''}</div>`, foot: knopf('closeModal','Mit Gerätestand weiter', u ? '' : 'pri') + (u ? knopf('syncErst','Erst sichern','pri') : '') + knopf('syncLoad','Datei laden') }) }); }
 A.syncErst = async () => { await closeModal(true); await A.syncSave(); };
 const sicherungKarte = () => cloudKarte() + `<div class="card stack"><h2>${cloudAktiv() ? 'Zusätzlich als Datei sichern' : 'Datensicherung'}</h2>${syncZeilen()}<div class="row wrap">${knopf('syncSave','Jetzt sichern','pri')}${knopf('syncLoad','Datei laden')}${knopf('gesamtPdf','Nur Gesamtausdruck (PDF)')}</div><p class="xs mut" style="margin:0">${cloudAktiv() ? 'Nur nötig, wenn du eine Kopie außerhalb der Cloud willst, z. B. mit Gesamtausdruck.' : 'Die App fragt bei jedem Öffnen nach dem Datenstand und erinnert an ungesicherte Änderungen.'}</p></div>`;
-window.addEventListener('beforeunload', e => { if(SET && ungesichert() && !(cloudAktiv() && CL.zustand === '')){ e.preventDefault(); e.returnValue = ''; } });
-let versteckt = 0; document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') versteckt = Date.now(); else if(versteckt && Date.now() - versteckt > (cloudAktiv() ? 600e3 : 2 * 3600e3)){ if(cloudAktiv()) cloudBeimStart(); else syncStart(); } });
+window.addEventListener('beforeunload', e => { if(SET && (cloudAktiv() ? cloudOffen() : ungesichert())){ e.preventDefault(); e.returnValue = ''; } });
+let versteckt = 0; document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') versteckt = Date.now(); else if(versteckt && !cloudAktiv() && Date.now() - versteckt > 2 * 3600e3) syncStart(); });
 
 /* ---------- Start ---------- */
 (async () => {

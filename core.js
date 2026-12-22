@@ -26,6 +26,7 @@ class LocalAdapter {
   putFile(f){ return this.put('files',f); }
   getFile(id){ return this._t('files','readonly',s=>s.get(id)); }
   allFiles(){ return this.getAll('files'); }
+  fileIds(){ return this._t('files','readonly',s=>s.getAllKeys()); }
   delFile(id){ return this.del('files',id); }
   async clear(){ for(const c of [...COLLS,'files']) await this._t(c,'readwrite',s=>s.clear()); }
 }
@@ -48,13 +49,13 @@ async function save(c, o, aktion){
   const i = D[c].findIndex(x => x.id === o.id); if(i < 0) D[c].push(o); else D[c][i] = o;
   await store.put(c, Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith('_'))));
   if(aktion && c !== 'log') await logIt(aktion, c, o.id);
-  if(c !== 'log') globalThis.aenderung?.();
+  if(c !== 'log') globalThis.aenderung?.(c, o.id);
   return o;
 }
 async function remove(c, id, aktion){
   D[c] = D[c].filter(o => o.id !== id); await store.del(c, id);
   if(aktion) await logIt(aktion, c, id);
-  globalThis.aenderung?.();
+  globalThis.aenderung?.(c, id);
 }
 async function logIt(aktion, coll, objId){
   const e = { id: uid(), ts: nowIso(), aktion, coll, objId };

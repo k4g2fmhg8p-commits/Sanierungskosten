@@ -221,6 +221,12 @@ function cloudStatusHtml(){
 }
 function cloudZeige(){ const el = document.getElementById('clstatus'); if(el) el.innerHTML = cloudStatusHtml(); const k = document.getElementById('cllive'); if(k) k.innerHTML = liveText(); }
 const liveText = () => CL.live ? '<span style="color:#1a7f37">● Live verbunden</span>: Änderungen erscheinen sofort auf dem anderen Gerät.' : 'Abgleich alle 20 Sekunden und beim Öffnen.';
+/* Empfehlung: Google Authenticator (kostenlos, Anbieter Google LLC) */
+const GA_IOS = 'https://apps.apple.com/de/app/google-authenticator/id388497605', GA_ANDROID = 'https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2';
+const googleEmpfehlung = (offen = false) => `<details class="small" ${offen ? 'open' : ''}><summary><b>Empfohlen: Google Authenticator</b> (kostenlos)</summary><p style="margin:8px 0">Wir empfehlen die App <b>Google Authenticator</b>. Sie ist kostenlos, Anbieter ist <b>Google LLC</b>. Apps mit ähnlichem Namen, die ein Abo verlangen, sind Nachahmer.</p>
+  <div class="row wrap" style="gap:16px;justify-content:center"><a href="${GA_IOS}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none;color:inherit"><img src="img/qr-authenticator-ios.svg" alt="QR-Code App Store" style="width:120px;height:120px;display:block"><span>iPhone und iPad<br>(App Store)</span></a>
+  <a href="${GA_ANDROID}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none;color:inherit"><img src="img/qr-authenticator-android.svg" alt="QR-Code Google Play" style="width:120px;height:120px;display:block"><span>Android<br>(Google Play)</span></a></div>
+  <p class="mut" style="margin:8px 0 0">QR-Code mit der Kamera des Handys scannen oder auf dem Handy direkt antippen.</p></details>`;
 const codeFeld = () => `<label class="field"><span>Code aus der Authenticator-App</span><input id="clcode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" style="font-size:22px;letter-spacing:4px"></label>`;
 A.clCode = () => { openModal({ render: () => ({ title:'Zwei-Faktor-Code', body:`<div class="stack"><p style="margin:0">Öffne deine Authenticator-App und gib den 6-stelligen Code für „Sanierungskosten“ ein.</p><div class="card"><div class="fields">${codeFeld()}</div></div></div>`, foot: knopf('clCodeOk','Bestätigen','pri',{ einmal:'' }) }) }); setTimeout(() => document.getElementById('clcode')?.focus(), 100); };
 A.clCodeOk = async () => { await codePruefen(document.getElementById('clcode')?.value); await closeModal(true); CL.zustand = ''; CL.fehler = ''; toast('Bestätigt', 2000); await abgleich(); rerender(); };
@@ -231,6 +237,7 @@ A.mfaNeu = async () => {
   const roh = e.totp?.qr_code || '', svg = roh.startsWith('<') ? roh : /^data:image\/svg\+xml;utf-?8,</i.test(roh) ? roh.slice(roh.indexOf(',') + 1) : '';
   const qr = svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : roh;
   openModal({ onClose: () => { if(!clCfg().mfa) authReq('factors/' + e.id, { method:'DELETE' }).catch(() => {}); }, render: () => ({ title:'Zwei-Faktor-Anmeldung einrichten', body:`<div class="stack">
+    ${googleEmpfehlung()}
     <p style="margin:0"><b>1.</b> In deiner Authenticator-App einen neuen Code hinzufügen und diesen QR-Code scannen. Am iPhone geht es auch direkt: ${`<a href="${esc(e.totp?.uri || '')}">in Passwörter oder einer anderen App öffnen</a>`}.</p>
     <div style="text-align:center"><img src="${esc(qr)}" alt="QR-Code" style="width:200px;height:200px;background:#fff;padding:8px;border-radius:8px"></div>
     <p class="small mut" style="margin:0;word-break:break-all">Ohne Scannen: Schlüssel <b style="user-select:all">${esc(e.totp?.secret || '')}</b> von Hand eingeben.</p>
@@ -261,11 +268,59 @@ A.clTrennen = () => { if(!confirm('Cloud trennen? Die Daten in Supabase bleiben 
 A.clAbgleich = async () => { CL.zustand = ''; await abgleich(); if(!CL.zustand) toast('Alles ist aktuell'); rerender(); };
 A.clNeu = () => openModal({ render: () => ({ title:'Mit Supabase verbinden', body:`<div class="stack"><div class="card"><div class="fields">${clFelder(false)}</div></div><p class="small mut" style="margin:0">Die Werte findest du in deinem Supabase-Projekt, die Anleitung steht im GitHub-Repository in der README. Das Passwort wird nicht gespeichert.</p></div>`, foot: knopf('clVerbinden','Verbinden','pri',{ einmal:'' }) }) }, { url:clCfg().url || '', key:clCfg().key || '' });
 const cloudKarte = () => { const c = clCfg(), m = syncMeta();
-  if(cloudAktiv()) return `<div class="card stack"><h2>Cloud (Supabase)</h2>${kv([['Konto', esc(c.konto || '')], ['Zuletzt gesendet', zeit(m.gesichert)], ['Noch zu senden', String(cloudOffen())], ['Projekt', esc(c.url.replace('https://', ''))]])}<p class="small mut" style="margin:0">Jede Änderung wird nach wenigen Sekunden abgeglichen. iPad und iPhone können gleichzeitig benutzt werden. Wird derselbe Eintrag auf beiden Geräten geändert, gilt die spätere Änderung.</p><p class="small" id="cllive" style="margin:0">${liveText()}</p><div class="row jb wrap" style="gap:8px"><span class="small"><b>Zwei-Faktor-Anmeldung:</b> ${c.mfa ? 'an' : 'aus'}</span>${c.mfa ? knopf('mfaAus','Ausschalten','sm') : knopf('mfaNeu','Einrichten','sm',{ einmal:'' })}</div><div class="row wrap">${knopf('clAbgleich','Jetzt abgleichen','pri',{ einmal:'' })}${knopf('clTrennen','Trennen')}</div></div>`;
+  if(cloudAktiv()) return `<div class="card stack"><h2>Cloud (Supabase)</h2>${kv([['Konto', esc(c.konto || '')], ['Zuletzt gesendet', zeit(m.gesichert)], ['Noch zu senden', String(cloudOffen())], ['Projekt', esc(c.url.replace('https://', ''))]])}<p class="small mut" style="margin:0">Jede Änderung wird nach wenigen Sekunden abgeglichen. iPad und iPhone können gleichzeitig benutzt werden. Wird derselbe Eintrag auf beiden Geräten geändert, gilt die spätere Änderung.</p><p class="small" id="cllive" style="margin:0">${liveText()}</p><div class="row jb wrap" style="gap:8px"><span class="small"><b>Zwei-Faktor-Anmeldung:</b> ${c.mfa ? 'an' : 'aus'}</span>${c.mfa ? knopf('mfaAus','Ausschalten','sm') : knopf('mfaNeu','Einrichten','sm',{ einmal:'' })}</div>${googleEmpfehlung()}
+    <label class="field"><span>Automatisch abmelden nach</span><select data-a="spMin">${[[15,'15 Minuten'],[30,'30 Minuten'],[60,'1 Stunde'],[240,'4 Stunden'],[0,'nie']].map(([v, t]) => `<option value="${v}" ${sperrMinuten() === v ? 'selected' : ''}>${t} ohne Nutzung</option>`).join('')}</select></label><div class="row wrap">${knopf('clAbgleich','Jetzt abgleichen','pri',{ einmal:'' })}${knopf('clTrennen','Trennen')}</div></div>`;
   return `<div class="card stack"><h2>Automatisch in der Cloud sichern</h2><p class="small" style="margin:0">Mit deinem eigenen Supabase-Projekt wird jede Änderung automatisch gesichert, und iPad und iPhone arbeiten gleichzeitig mit denselben Daten.</p><div>${knopf('clNeu','Mit Supabase verbinden','pri')}</div></div>`; };
 document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible' && pruefeSperre()) return;
   if(!cloudAktiv()) return;
   if(document.visibilityState === 'hidden'){ if(cloudOffen()) abgleich(); }
   else { liveStart(); planeAbgleich(200); }
 });
+/* =====================================================================
+   Automatische Abmeldung: nach einer Zeit ohne Bedienung (Standard 1 Stunde) wird die
+   Supabase-Sitzung beendet und die App gesperrt. Entsperren mit Passwort und ggf. Code.
+   Gilt nur, wenn die Cloud verbunden ist. Einstellung je Gerät.
+   ===================================================================== */
+const SP_MIN = 'sk_sperre_min', SP_AKTIV = 'sk_aktiv', SP_ZU = 'sk_gesperrt';
+const sperrMinuten = () => { const v = localStorage.getItem(SP_MIN); return v === null ? 60 : +v || 0; };
+const sperreAktiv = () => !!(clCfg().url && clCfg().uid && sperrMinuten() > 0);
+const gesperrt = () => localStorage.getItem(SP_ZU) === '1';
+let spZuletzt = 0;
+const aktiv = () => { const t = Date.now(); if(t - spZuletzt > 15e3 && !gesperrt()){ spZuletzt = t; try { localStorage.setItem(SP_AKTIV, String(t)); } catch(_){} } };
+['pointerdown','keydown','touchstart','wheel'].forEach(ev => document.addEventListener(ev, aktiv, { passive:true, capture:true }));
+function sperreNoetig(){ if(!sperreAktiv()) return false; if(gesperrt()) return true; const t = +localStorage.getItem(SP_AKTIV) || 0; if(!t){ aktiv(); return false; } return Date.now() - t > sperrMinuten() * 60e3; }
+function pruefeSperre(){ if(document.getElementById('sperre')) return true; if(!sperreNoetig()) return false; sperren(); return true; }
+function sperren(){
+  const alt = clCfg(); try { localStorage.setItem(SP_ZU, '1'); } catch(_){}
+  setClCfg({ ...alt, at:'', atBis:0, rt:'' }); clearTimeout(CL.timer); CL.timer = 0; liveStop(); CL.zustand = ''; CL.mfaGeprueft = false;
+  if(alt.at) fetch(`${alt.url}/auth/v1/logout?scope=local`, { method:'POST', headers:{ apikey:alt.key, authorization:'Bearer ' + alt.at } }).catch(() => {});   // Sitzung auch bei Supabase beenden
+  stapel.length = 0; M = null; F = {}; document.getElementById('ov')?.classList.remove('open'); document.getElementById('vw')?.classList.remove('open'); document.body.style.overflow = '';
+  const main = document.getElementById('main'); if(main) main.innerHTML = '';
+  let el = document.getElementById('sperre'); if(!el){ el = document.createElement('div'); el.id = 'sperre'; document.body.appendChild(el); }
+  SP.schritt = 'pw'; sperrZeichnen();
+}
+const SP = { schritt:'pw' };
+function sperrZeichnen(){ const el = document.getElementById('sperre'); if(!el) return; const c = clCfg(), min = sperrMinuten();
+  el.innerHTML = `<div class="spbox stack"><div><h2 style="margin:0 0 4px">Sanierungskosten</h2><p class="small mut" style="margin:0">Abgemeldet nach ${min >= 60 ? (min / 60 === 1 ? 'einer Stunde' : min / 60 + ' Stunden') : min + ' Minuten'} ohne Nutzung. Bitte neu anmelden.</p></div>
+    ${SP.schritt === 'pw' ? `<div class="fields"><label class="field"><span>E-Mail</span><input type="email" id="spmail" autocomplete="username" value="${esc(c.konto || '')}"></label><label class="field"><span>Passwort</span><input type="password" id="sppw" autocomplete="current-password"></label></div>${knopf('spAnmelden','Anmelden','pri',{ einmal:'' })}`
+      : `<div class="fields">${codeFeld()}</div>${knopf('spCode','Bestätigen','pri',{ einmal:'' })}${knopf('spZurueck','Zurück','')}`}
+    ${navigator.onLine ? '' : '<div class="note warn small">Keine Internetverbindung. Für die Anmeldung wird Internet benötigt.</div>'}</div>`;
+  setTimeout(() => document.getElementById(SP.schritt === 'pw' ? (c.konto ? 'sppw' : 'spmail') : 'clcode')?.focus(), 50); }
+document.addEventListener('keydown', e => { if(e.key === 'Enter' && document.getElementById('sperre') && e.target.closest?.('#sperre input')){ e.preventDefault(); document.querySelector('#sperre [data-a="spAnmelden"],#sperre [data-a="spCode"]')?.click(); } });
+A.spAnmelden = async () => {
+  const email = document.getElementById('spmail')?.value.trim(), pw = document.getElementById('sppw')?.value || '', alt = clCfg();
+  if(!email || !pw) throw new Error('Bitte E-Mail und Passwort eingeben.');
+  await clAuth('password', { email, password:pw });
+  if(clCfg().uid !== alt.uid){ setClCfg({ ...clCfg(), uid:alt.uid, konto:alt.konto, at:'', atBis:0, rt:'' }); throw new Error('Bitte mit dem Konto anmelden, mit dem diese App verbunden ist: ' + (alt.konto || '')); }
+  await mfaPruefen(); if(brauchtCode()){ SP.schritt = 'code'; return sperrZeichnen(); }
+  await entsperren();
+};
+A.spCode = async () => { await codePruefen(document.getElementById('clcode')?.value); await entsperren(); };
+A.spZurueck = () => { SP.schritt = 'pw'; sperrZeichnen(); };
+async function entsperren(){ localStorage.removeItem(SP_ZU); spZuletzt = 0; aktiv(); document.getElementById('sperre')?.remove(); CL.zustand = ''; render(); toast('Angemeldet', 1500); if(!(await cloudBeimStart())) syncStart(); }
+A.spMin = el => { try { localStorage.setItem(SP_MIN, el.value); } catch(_){} aktiv(); toast(+el.value ? 'Gespeichert' : 'Automatische Abmeldung ist aus'); };
+setInterval(() => { if(document.visibilityState === 'visible') pruefeSperre(); }, 15e3);
+window.addEventListener('online', () => { if(document.getElementById('sperre')) sperrZeichnen(); });
+
 window.addEventListener('online', () => { if(cloudAktiv()){ if(CL.zustand === 'offline') CL.zustand = ''; abgleich(); } });

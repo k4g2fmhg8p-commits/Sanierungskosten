@@ -138,9 +138,16 @@ end $$;
    werden beide Stände Eintrag für Eintrag zusammengeführt.
 
 **Zwei-Faktor-Anmeldung (empfohlen):** In der App unter **Einstellungen › Cloud › Zwei-Faktor-Anmeldung › Einrichten**
-den QR-Code mit einer Authenticator-App scannen (Passwörter-App von Apple, Google Authenticator, 1Password …)
-und den Code eingeben. Danach fragt die App bei jeder neuen Anmeldung nach dem Code, auf dem anderen Gerät einmalig.
+den QR-Code mit einer Authenticator-App scannen und den Code eingeben. Wir empfehlen **Google Authenticator**
+(kostenlos, Anbieter Google LLC; Nachahmer mit Abo meiden):
+[App Store (iPhone/iPad)](https://apps.apple.com/de/app/google-authenticator/id388497605) ·
+[Google Play (Android)](https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2).
+Die QR-Codes dazu liegen in `img/` und werden in der App angezeigt. Danach fragt die App bei jeder neuen Anmeldung nach dem Code, auf dem anderen Gerät einmalig.
 Teil 3 des SQL-Texts sorgt dafür, dass die Datenbank ohne Code keine Daten herausgibt.
+
+**Automatische Abmeldung:** Nach einer Stunde ohne Bedienung beendet die App die Sitzung und sperrt sich.
+Entsperren mit Passwort und ggf. Code. Die Zeit lässt sich je Gerät unter **Einstellungen › Cloud** ändern
+(15 Minuten bis 4 Stunden oder aus). Ohne Cloud-Verbindung gibt es keine Anmeldung und damit keine Sperre.
 
 Hinweise: Projekte im kostenlosen Tarif werden nach einer Woche ohne Nutzung pausiert. Die App meldet dann,
 dass Supabase nicht erreichbar ist, im Dashboard genügt **Restore**. Einzelne Belege dürfen höchstens 50 MB groß sein.

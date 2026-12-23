@@ -66,5 +66,5 @@ let versteckt = 0; document.addEventListener('visibilitychange', () => { if(docu
 (async () => {
   try { await loadAll(); } catch(e){ document.getElementById('main').innerHTML = `<div class="card"><h2>Speicher nicht verfügbar</h2><p>${esc(e.message)} Bitte die Seite nicht im privaten Modus öffnen.</p></div>`; return; }
   for(const e of D.eingang) if(e.status === 'liest') e.status = kiKey() ? 'fehler' : 'manuell', e.fehler = 'Das Lesen wurde unterbrochen.';
-  render(); if(!(await cloudBeimStart())) syncStart(); if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(r => r.update()).catch(() => {});
+  if(SET?.eingerichtet && sperreNoetig()) sperren(); else { render(); if(!(await cloudBeimStart())) syncStart(); } if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(r => r.update()).catch(() => {});
 })();

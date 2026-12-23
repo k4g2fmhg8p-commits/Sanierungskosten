@@ -101,6 +101,22 @@ create policy "eigene eintraege" on public.eintraege for all to authenticated
 grant select, insert, update, delete on public.eintraege to authenticated;
 revoke all on public.eintraege from anon;
 
+-- Teil 3: Zwei-Faktor-Anmeldung. Sobald du sie in der App einrichtest, kommt ohne Code niemand mehr an die Daten.
+create or replace function public.zwei_faktor_ok() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(auth.jwt()->>'aal', '') = 'aal2'
+      or not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified')
+$$;
+revoke all on function public.zwei_faktor_ok() from public, anon;
+grant execute on function public.zwei_faktor_ok() to authenticated;
+drop policy if exists "zwei faktor" on public.eintraege;
+create policy "zwei faktor" on public.eintraege as restrictive for all to authenticated
+  using ((select public.zwei_faktor_ok())) with check ((select public.zwei_faktor_ok()));
+drop policy if exists "sanierung zwei faktor" on storage.objects;
+create policy "sanierung zwei faktor" on storage.objects as restrictive for all to authenticated
+  using (bucket_id <> 'sanierung' or (select public.zwei_faktor_ok()))
+  with check (bucket_id <> 'sanierung' or (select public.zwei_faktor_ok()));
+
 -- Live-Benachrichtigung an die anderen Geräte
 do $$ begin
   alter publication supabase_realtime add table public.eintraege;
@@ -120,6 +136,11 @@ end $$;
    URL, Publishable key, E-Mail und Passwort eintragen. Auf dem zweiten Gerät genauso:
    Ist es noch leer, holt es automatisch alle Daten aus der Cloud. Hat es schon eigene Daten,
    werden beide Stände Eintrag für Eintrag zusammengeführt.
+
+**Zwei-Faktor-Anmeldung (empfohlen):** In der App unter **Einstellungen › Cloud › Zwei-Faktor-Anmeldung › Einrichten**
+den QR-Code mit einer Authenticator-App scannen (Passwörter-App von Apple, Google Authenticator, 1Password …)
+und den Code eingeben. Danach fragt die App bei jeder neuen Anmeldung nach dem Code, auf dem anderen Gerät einmalig.
+Teil 3 des SQL-Texts sorgt dafür, dass die Datenbank ohne Code keine Daten herausgibt.
 
 Hinweise: Projekte im kostenlosen Tarif werden nach einer Woche ohne Nutzung pausiert. Die App meldet dann,
 dass Supabase nicht erreichbar ist, im Dashboard genügt **Restore**. Einzelne Belege dürfen höchstens 50 MB groß sein.

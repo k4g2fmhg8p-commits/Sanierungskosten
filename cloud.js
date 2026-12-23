@@ -21,7 +21,7 @@ const cloudAktiv = () => !!(clCfg().url && clCfg().rt);
 const clColls = () => COLLS.filter(c => c !== 'log');
 const geraet = () => /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer';
 const geraetId = () => { let g = localStorage.getItem('sk_geraet'); if(!g){ g = geraet() + '-' + uid().slice(0, 8); try { localStorage.setItem('sk_geraet', g); } catch(_){} } return g; };
-const clFehler = (status, j) => Object.assign(new Error(status === 400 && /invalid login|credentials/i.test(j?.msg || j?.error_description || j?.message || '') ? 'E-Mail oder Passwort stimmt nicht.' : status === 402 ? 'Das Supabase-Kontingent ist aufgebraucht.' : status === 413 ? 'Ein Beleg ist größer als 50 MB und kann nicht gesichert werden.' : status === 404 && /eintraege|schema cache|relation/i.test(JSON.stringify(j || {})) ? 'In Supabase fehlt die Tabelle „eintraege“. Bitte den SQL-Text aus der Anleitung (README) noch einmal ausführen.' : status >= 500 ? 'Supabase antwortet nicht. Ist das Projekt pausiert? Dann im Supabase-Dashboard auf „Restore“ tippen.' : 'Supabase: ' + (j?.msg || j?.error_description || j?.message || j?.error || status)), { status });
+const clFehler = (status, j) => Object.assign(new Error(status === 400 && /invalid login|credentials/i.test(j?.msg || j?.error_description || j?.message || '') ? 'E-Mail oder Passwort stimmt nicht.' : status === 402 ? 'Das Supabase-Kontingent ist aufgebraucht.' : status === 413 ? 'Ein Beleg ist größer als 50 MB und kann nicht gesichert werden.' : /mfa_verification|invalid totp|totp code/i.test(JSON.stringify(j || {})) ? 'Der Code stimmt nicht. Bitte den aktuellen Code aus der Authenticator-App eingeben.' : /mfa_challenge_expired|challenge.*expired/i.test(JSON.stringify(j || {})) ? 'Der Code kam zu spät. Bitte den aktuellen Code eingeben.' : status === 404 && /eintraege|schema cache|relation/i.test(JSON.stringify(j || {})) ? 'In Supabase fehlt die Tabelle „eintraege“. Bitte den SQL-Text aus der Anleitung (README) noch einmal ausführen.' : status >= 500 ? 'Supabase antwortet nicht. Ist das Projekt pausiert? Dann im Supabase-Dashboard auf „Restore“ tippen.' : 'Supabase: ' + (j?.msg || j?.error_description || j?.message || j?.error || status)), { status });
 /* jede Anfrage mit Zeitlimit, damit eine hängende Verbindung den Abgleich nicht dauerhaft blockiert (Belege bekommen mehr Zeit) */
 async function clFetch(url, opt = {}){
   const ab = new AbortController(), ms = opt.body instanceof Blob || /\/dateien\//.test(url) ? 180e3 : 30e3, t = setTimeout(() => ab.abort(), ms);
@@ -41,8 +41,22 @@ const clStand = () => { const m = syncMeta(); return m.clUid && m.clUid === clCf
 /* ---------- Anmeldung (E-Mail und Passwort, Sitzung wird automatisch verlängert) ---------- */
 async function clAuth(grant, body){
   const c = clCfg(), res = await clFetch(`${c.url}/auth/v1/token?grant_type=${grant}`, { method:'POST', headers:{ apikey:c.key, 'content-type':'application/json' }, body:JSON.stringify(body) });
-  const j = await clJson(res); if(!res.ok) throw clFehler(res.status, j);
-  setClCfg({ ...clCfg(), at:j.access_token, atBis:Date.now() + (j.expires_in - 120) * 1000, rt:j.refresh_token, uid:j.user?.id || c.uid, konto:j.user?.email || c.konto });
+  const j = await clJson(res); if(!res.ok) throw clFehler(res.status, j); sitzung(j);
+}
+/* Zwei-Faktor-Anmeldung (TOTP): aal2 heißt, der Code aus der Authenticator-App wurde eingegeben */
+const jwtInhalt = t => { try { return JSON.parse(decodeURIComponent(escape(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch(_){ return {}; } };
+const totpFaktor = user => (user?.factors || []).find(f => f.factor_type === 'totp' && f.status === 'verified');
+function sitzung(j){ const c = clCfg(), f = j.user ? totpFaktor(j.user) : undefined;
+  setClCfg({ ...c, at:j.access_token, atBis:Date.now() + (j.expires_in - 120) * 1000, rt:j.refresh_token, uid:j.user?.id || c.uid, konto:j.user?.email || c.konto, ...(j.user ? { mfa:!!f, faktor:f?.id || '' } : {}) }); }
+const brauchtCode = () => { const c = clCfg(); return !!c.mfa && jwtInhalt(c.at || '').aal !== 'aal2'; };
+async function authReq(pfad, opt = {}){ const c = clCfg(), t = await clToken(), r = await clFetch(`${c.url}/auth/v1/${pfad}`, { ...opt, headers:{ apikey:c.key, authorization:'Bearer ' + t, 'content-type':'application/json' } }); const j = await clJson(r); if(!r.ok) throw clFehler(r.status, j); return j; }
+/* beim Start und nach Zugriffsfehlern nachsehen, ob inzwischen ein zweiter Faktor eingerichtet ist (z. B. auf dem anderen Gerät) */
+async function mfaPruefen(){ const u = await authReq('user'), f = totpFaktor(u); setClCfg({ ...clCfg(), mfa:!!f, faktor:f?.id || '' }); CL.mfaGeprueft = true; }
+async function codePruefen(code){
+  code = String(code || '').replace(/\s/g, ''); if(!/^\d{6}$/.test(code)) throw new Error('Bitte den 6-stelligen Code eingeben.');
+  const id = clCfg().faktor; if(!id) throw new Error('Kein zweiter Faktor eingerichtet.');
+  const ch = await authReq(`factors/${id}/challenge`, { method:'POST', body:'{}' });
+  sitzung(await authReq(`factors/${id}/verify`, { method:'POST', body:JSON.stringify({ challenge_id:ch.id, code }) }));
 }
 let clVerlaengern = null;
 async function clToken(){
@@ -69,7 +83,7 @@ function aenderung(c, id){
 }
 const _delFile = store.delFile.bind(store);
 store.delFile = async id => { await _delFile(id); if(cloudAktiv()){ const q = clQ(); if(!q.fdel.includes(id)) q.fdel.push(id); setClQ(q); planeAbgleich(1500); } };
-function planeAbgleich(ms = 1500){ if(!cloudAktiv() || CL.zustand === 'anmelden') return; clearTimeout(CL.timer); CL.timer = setTimeout(() => { CL.timer = 0; abgleich(); }, ms); cloudZeige(); }
+function planeAbgleich(ms = 1500){ if(!cloudAktiv() || ['anmelden','mfa'].includes(CL.zustand)) return; clearTimeout(CL.timer); CL.timer = setTimeout(() => { CL.timer = 0; abgleich(); }, ms); cloudZeige(); }
 
 /* ---------- Abgleich: holen, Belege, senden ---------- */
 async function abgleich(){
@@ -79,11 +93,15 @@ async function abgleich(){
   clearTimeout(CL.timer); CL.timer = 0; CL.laeuft = true; cloudZeige();
   let neu = 0;
   try {
+    if(!CL.mfaGeprueft) await mfaPruefen();
+    if(brauchtCode()) throw Object.assign(new Error('Bitte den Code aus der Authenticator-App eingeben.'), { mfa:true });
     neu += clStand() === null ? await ersterAbgleich() : await holen();
     neu += await belegeAbgleichen();
     if(await senden()) setSyncMeta({ ...syncMeta(), gesichert:nowIso() });
     CL.zustand = ''; CL.fehler = ''; CL.zuletzt = Date.now(); liveStart();
-  } catch(e){ console.warn(e); CL.zustand = e.anmelden ? 'anmelden' : !navigator.onLine ? 'offline' : 'fehler'; CL.fehler = e.message; CL.zuletzt = Date.now(); }
+  } catch(e){ console.warn(e);
+    if((e.status === 403 || e.status === 401) && !e.mfa){ CL.mfaGeprueft = false; try { await mfaPruefen(); if(brauchtCode()) e = Object.assign(new Error('Bitte den Code aus der Authenticator-App eingeben.'), { mfa:true }); } catch(_){} }
+    CL.zustand = e.anmelden ? 'anmelden' : e.mfa ? 'mfa' : !navigator.onLine ? 'offline' : 'fehler'; CL.fehler = e.message; CL.zuletzt = Date.now(); }
   finally {
     CL.laeuft = false; cloudZeige(); if(neu) neuZeigen(neu);
     if(CL.nochmal){ CL.nochmal = false; if(!CL.zustand) planeAbgleich(300); }
@@ -181,7 +199,7 @@ function liveStart(){
 }
 function liveStop(){ const ws = CL.ws; CL.ws = null; CL.live = false; try { ws?.close(); } catch(_){} }
 /* zur Sicherheit regelmäßig nachfragen: ohne Live-Verbindung alle 20 Sekunden, sonst und nach Fehlern jede Minute */
-setInterval(() => { if(!cloudAktiv() || document.visibilityState !== 'visible' || CL.laeuft || ['anmelden','offline'].includes(CL.zustand)) return;
+setInterval(() => { if(!cloudAktiv() || document.visibilityState !== 'visible' || CL.laeuft || ['anmelden','offline','mfa'].includes(CL.zustand)) return;
   if(Date.now() - CL.zuletzt > (CL.zustand === 'fehler' ? 60e3 : CL.live ? 60e3 : 20e3)) abgleich(); }, 5000);   // nach einem Fehler jede Minute erneut
 
 /* ---------- beim Öffnen ---------- */
@@ -195,6 +213,7 @@ function cloudStatusHtml(){
   if(!cloudAktiv()) return '';
   const z = CL.zustand, box = (t, k) => `<div class="note warn row jb wrap" style="margin-bottom:12px"><span>${t}</span>${k}</div>`;
   if(z === 'anmelden') return box(`<b>Cloud:</b> Bitte neu anmelden, damit weiter abgeglichen wird.`, knopf('clLogin','Anmelden','sm pri'));
+  if(z === 'mfa') return box(`<b>Cloud:</b> Bitte den Code aus deiner Authenticator-App eingeben.`, knopf('clCode','Code eingeben','sm pri'));
   if(z === 'fehler') return box(`<b>Cloud-Abgleich fehlgeschlagen.</b> <span class="small">${esc(CL.fehler)}</span>`, knopf('clJetzt','Erneut versuchen','sm pri'));
   if(z === 'offline') return `<div class="note info small" style="margin-bottom:12px">Offline: Deine Änderungen werden abgeglichen, sobald du wieder Internet hast.</div>`;
   if(CL.laeuft || (CL.timer && cloudOffen())) return `<div class="small mut row" style="margin-bottom:10px;gap:8px">${CL.laeuft ? '<span class="spin" style="width:14px;height:14px;border-width:2px"></span>' : ''}Wird mit der Cloud abgeglichen …</div>`;
@@ -202,6 +221,28 @@ function cloudStatusHtml(){
 }
 function cloudZeige(){ const el = document.getElementById('clstatus'); if(el) el.innerHTML = cloudStatusHtml(); const k = document.getElementById('cllive'); if(k) k.innerHTML = liveText(); }
 const liveText = () => CL.live ? '<span style="color:#1a7f37">● Live verbunden</span>: Änderungen erscheinen sofort auf dem anderen Gerät.' : 'Abgleich alle 20 Sekunden und beim Öffnen.';
+const codeFeld = () => `<label class="field"><span>Code aus der Authenticator-App</span><input id="clcode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" style="font-size:22px;letter-spacing:4px"></label>`;
+A.clCode = () => { openModal({ render: () => ({ title:'Zwei-Faktor-Code', body:`<div class="stack"><p style="margin:0">Öffne deine Authenticator-App und gib den 6-stelligen Code für „Sanierungskosten“ ein.</p><div class="card"><div class="fields">${codeFeld()}</div></div></div>`, foot: knopf('clCodeOk','Bestätigen','pri',{ einmal:'' }) }) }); setTimeout(() => document.getElementById('clcode')?.focus(), 100); };
+A.clCodeOk = async () => { await codePruefen(document.getElementById('clcode')?.value); await closeModal(true); CL.zustand = ''; CL.fehler = ''; toast('Bestätigt', 2000); await abgleich(); rerender(); };
+A.mfaNeu = async () => {
+  if(brauchtCode()) return A.clCode();
+  const u = await authReq('user'); for(const f of (u.factors || []).filter(f => f.factor_type === 'totp' && f.status !== 'verified')) await authReq('factors/' + f.id, { method:'DELETE' }).catch(() => {});   // abgebrochene Versuche aufräumen
+  const e = await authReq('factors', { method:'POST', body:JSON.stringify({ factor_type:'totp', friendly_name:'Sanierungskosten ' + new Date().toISOString().slice(0, 16), issuer:'Sanierungskosten' }) });
+  const roh = e.totp?.qr_code || '', svg = roh.startsWith('<') ? roh : /^data:image\/svg\+xml;utf-?8,</i.test(roh) ? roh.slice(roh.indexOf(',') + 1) : '';
+  const qr = svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) : roh;
+  openModal({ onClose: () => { if(!clCfg().mfa) authReq('factors/' + e.id, { method:'DELETE' }).catch(() => {}); }, render: () => ({ title:'Zwei-Faktor-Anmeldung einrichten', body:`<div class="stack">
+    <p style="margin:0"><b>1.</b> In deiner Authenticator-App einen neuen Code hinzufügen und diesen QR-Code scannen. Am iPhone geht es auch direkt: ${`<a href="${esc(e.totp?.uri || '')}">in Passwörter oder einer anderen App öffnen</a>`}.</p>
+    <div style="text-align:center"><img src="${esc(qr)}" alt="QR-Code" style="width:200px;height:200px;background:#fff;padding:8px;border-radius:8px"></div>
+    <p class="small mut" style="margin:0;word-break:break-all">Ohne Scannen: Schlüssel <b style="user-select:all">${esc(e.totp?.secret || '')}</b> von Hand eingeben.</p>
+    <p style="margin:0"><b>2.</b> Den angezeigten 6-stelligen Code hier eintragen:</p><div class="card"><div class="fields">${codeFeld()}</div></div>
+    <div class="note info small">Danach fragt die App bei jeder neuen Anmeldung nach dem Code, auf dem anderen Gerät einmalig gleich danach. Dieses Gerät bleibt angemeldet.</div></div>`,
+    foot: knopf('mfaOk','Einschalten','pri',{ einmal:'', id:e.id }) }) });
+};
+A.mfaOk = async el => { setClCfg({ ...clCfg(), faktor:el.dataset.id }); try { await codePruefen(document.getElementById('clcode')?.value); } catch(err){ setClCfg({ ...clCfg(), faktor:'' }); throw err; }
+  setClCfg({ ...clCfg(), mfa:true }); await closeModal(true); toast('Zwei-Faktor-Anmeldung ist eingeschaltet', 3500); rerender(); };
+A.mfaAus = async () => { if(!confirm('Zwei-Faktor-Anmeldung ausschalten? Danach reichen wieder E-Mail und Passwort.')) return;
+  if(brauchtCode()) return A.clCode();
+  await authReq('factors/' + clCfg().faktor, { method:'DELETE' }); setClCfg({ ...clCfg(), mfa:false, faktor:'' }); toast('Zwei-Faktor-Anmeldung ist ausgeschaltet'); rerender(); };
 A.clJetzt = () => { CL.zustand = ''; return abgleich(); };
 A.clLogin = () => openModal({ render: () => ({ title:'Bei Supabase anmelden', body:`<div class="card"><div class="fields">${clFelder(true)}</div></div>`, foot: knopf('clVerbinden','Anmelden','pri',{ einmal:'' }) }) }, { ...clCfg(), email:clCfg().konto || '' });
 const clFelder = nurLogin => (nurLogin || CL_FEST.url ? '' : feld('Project URL','url',{ ph:'https://abcdefgh.supabase.co' }) + feld('Publishable key','key',{ ph:'sb_publishable_…' })) + feld('E-Mail','email',{ type:'email' }) + `<label class="field"><span>Passwort</span><input type="password" id="clpw" autocomplete="current-password"></label>`;
@@ -212,13 +253,15 @@ A.clVerbinden = async () => {
   const alt = clCfg(); setClCfg({ ...alt, url, key });
   try { await clAuth('password', { email, password:pw }); } catch(e){ if(!alt.rt) setClCfg({ url, key }); throw e; }
   if(alt.uid && alt.uid !== clCfg().uid){ setClQ({ r:{}, fdel:[] }); CL.dateien = null; }
-  await closeModal(true); CL.zustand = ''; CL.fehler = ''; toast('Verbunden, Daten werden abgeglichen …', 4000); liveStop(); await abgleich(); rerender();
+  await closeModal(true); CL.zustand = ''; CL.fehler = ''; liveStop();
+  await mfaPruefen().catch(() => {}); if(brauchtCode()){ CL.zustand = 'mfa'; rerender(); return A.clCode(); }
+  toast('Verbunden, Daten werden abgeglichen …', 4000); await abgleich(); rerender();
 };
-A.clTrennen = () => { if(!confirm('Cloud trennen? Die Daten in Supabase bleiben dort erhalten, werden aber nicht mehr abgeglichen.')) return; const c = clCfg(); setClCfg({ url:c.url, key:c.key }); liveStop(); CL.zustand = ''; CL.dateien = null; setClQ({ r:{}, fdel:[] }); const m = syncMeta(); delete m.clNr; delete m.clUid; setSyncMeta(m); rerender(); };
+A.clTrennen = () => { if(!confirm('Cloud trennen? Die Daten in Supabase bleiben dort erhalten, werden aber nicht mehr abgeglichen.')) return; const c = clCfg(); setClCfg({ url:c.url, key:c.key }); CL.mfaGeprueft = false; liveStop(); CL.zustand = ''; CL.dateien = null; setClQ({ r:{}, fdel:[] }); const m = syncMeta(); delete m.clNr; delete m.clUid; setSyncMeta(m); rerender(); };
 A.clAbgleich = async () => { CL.zustand = ''; await abgleich(); if(!CL.zustand) toast('Alles ist aktuell'); rerender(); };
 A.clNeu = () => openModal({ render: () => ({ title:'Mit Supabase verbinden', body:`<div class="stack"><div class="card"><div class="fields">${clFelder(false)}</div></div><p class="small mut" style="margin:0">Die Werte findest du in deinem Supabase-Projekt, die Anleitung steht im GitHub-Repository in der README. Das Passwort wird nicht gespeichert.</p></div>`, foot: knopf('clVerbinden','Verbinden','pri',{ einmal:'' }) }) }, { url:clCfg().url || '', key:clCfg().key || '' });
 const cloudKarte = () => { const c = clCfg(), m = syncMeta();
-  if(cloudAktiv()) return `<div class="card stack"><h2>Cloud (Supabase)</h2>${kv([['Konto', esc(c.konto || '')], ['Zuletzt gesendet', zeit(m.gesichert)], ['Noch zu senden', String(cloudOffen())], ['Projekt', esc(c.url.replace('https://', ''))]])}<p class="small mut" style="margin:0">Jede Änderung wird nach wenigen Sekunden abgeglichen. iPad und iPhone können gleichzeitig benutzt werden. Wird derselbe Eintrag auf beiden Geräten geändert, gilt die spätere Änderung.</p><p class="small" id="cllive" style="margin:0">${liveText()}</p><div class="row wrap">${knopf('clAbgleich','Jetzt abgleichen','pri',{ einmal:'' })}${knopf('clTrennen','Trennen')}</div></div>`;
+  if(cloudAktiv()) return `<div class="card stack"><h2>Cloud (Supabase)</h2>${kv([['Konto', esc(c.konto || '')], ['Zuletzt gesendet', zeit(m.gesichert)], ['Noch zu senden', String(cloudOffen())], ['Projekt', esc(c.url.replace('https://', ''))]])}<p class="small mut" style="margin:0">Jede Änderung wird nach wenigen Sekunden abgeglichen. iPad und iPhone können gleichzeitig benutzt werden. Wird derselbe Eintrag auf beiden Geräten geändert, gilt die spätere Änderung.</p><p class="small" id="cllive" style="margin:0">${liveText()}</p><div class="row jb wrap" style="gap:8px"><span class="small"><b>Zwei-Faktor-Anmeldung:</b> ${c.mfa ? 'an' : 'aus'}</span>${c.mfa ? knopf('mfaAus','Ausschalten','sm') : knopf('mfaNeu','Einrichten','sm',{ einmal:'' })}</div><div class="row wrap">${knopf('clAbgleich','Jetzt abgleichen','pri',{ einmal:'' })}${knopf('clTrennen','Trennen')}</div></div>`;
   return `<div class="card stack"><h2>Automatisch in der Cloud sichern</h2><p class="small" style="margin:0">Mit deinem eigenen Supabase-Projekt wird jede Änderung automatisch gesichert, und iPad und iPhone arbeiten gleichzeitig mit denselben Daten.</p><div>${knopf('clNeu','Mit Supabase verbinden','pri')}</div></div>`; };
 document.addEventListener('visibilitychange', () => {
   if(!cloudAktiv()) return;

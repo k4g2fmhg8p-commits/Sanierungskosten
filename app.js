@@ -176,7 +176,7 @@ function renderSetup(){
 }
 const projektFelder = () => feld('Name des Projekts','projekt',{ ph:'z. B. Unser Haus' }) + feld('Dein Name (für E-Mails)','absender') + feld('Adresse der Baustelle','adresse') + geld('Gesamtbudget','budgetT') + geld('Kreditsumme','kreditT') + geld('Geplantes Eigenkapital','ekT') + feld('Bank','bank') + feld('E-Mail deiner Bank','bankMail',{ type:'email' }) + feld('Darlehensnummer','darlehen') + feld('IBAN deines Referenzkontos','refIban');
 const projektAus = () => ({ projekt:F.projekt || 'Sanierung', absender:F.absender || '', adresse:F.adresse || '', bank:F.bank || '', bankMail:F.bankMail || '', darlehen:F.darlehen || '', refIban:ibanFmt(F.refIban), budget:zahl0(F.budgetT), kredit:zahl0(F.kreditT), ekPlan:zahl0(F.ekT) });
-A.setupFertig = async () => { SET = { id:'main', ...projektAus(), kiModell:'claude-sonnet-5-5', isfp:{}, eingerichtet:true }; F = {}; await saveSettings(); navigator.storage?.persist?.(); render(); };
+A.setupFertig = async () => { dauerhaftSpeichern(); SET = { id:'main', ...projektAus(), kiModell:'claude-sonnet-5-5', isfp:{}, eingerichtet:true }; F = {}; await saveSettings(); navigator.storage?.persist?.(); render(); };
 
 /* ---------- Übersicht ---------- */
 function splitBar(f){ const t = [['Kredit (Bank)', f.fk, WEGE.bank.f], ['Eigenkapital', f.ek, WEGE.ek.f], ['EK vorgestreckt', f.vor, WEGE.vorgestreckt.f]];

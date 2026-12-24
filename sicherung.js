@@ -54,7 +54,11 @@ A.syncSave = async () => {
 async function syncDone(){ setSyncMeta({ ...syncMeta(), stand:F.stand, gesichert:nowIso() }); await closeModal(true); toast('Gesichert'); rerender(); }
 A.syncShare = async () => { const files = F.files; if(!navigator.canShare?.({ files })) return A.syncDl(); try { await navigator.share({ files }); await syncDone(); } catch(e){ if(e.name === 'AbortError') return; F.fehlerTeilen = true; F.fehler = 'Teilen ist hier nicht möglich. Bitte „Herunterladen“ nutzen.'; drawModal(); } };
 A.syncDl = async () => { F.files.forEach((x, i) => setTimeout(() => download(x, x.name), i * 800)); setTimeout(async () => { if(F.files && confirm('Wurde die Datei gespeichert?')) await syncDone(); }, 1500); };
-const syncZeilen = () => { const m = syncMeta(); return kv([['Stand auf diesem Gerät', `<b>${zeit(datenStand())}</b>`], ['Zuletzt gesichert', zeit(m.gesichert)], ['Zuletzt geladen', zeit(m.geladen)]]); };
+/* Das Gerät bitten, die Daten dauerhaft aufzubewahren und nicht automatisch aufzuräumen (wichtig ohne Cloud) */
+const DAUER = { ok:null };
+async function dauerhaftSpeichern(){ try { if(!navigator.storage?.persist) return; DAUER.ok = await navigator.storage.persisted() || await navigator.storage.persist(); const el = document.getElementById('dauer'); if(el) el.innerHTML = dauerText(); } catch(_){} }
+const dauerText = () => DAUER.ok === true ? 'ja' : DAUER.ok === false ? 'nein – App auf den Home-Bildschirm legen und von dort öffnen' : 'wird geprüft';
+const syncZeilen = () => { const m = syncMeta(); return kv([['Stand auf diesem Gerät', `<b>${zeit(datenStand())}</b>`], ['Zuletzt gesichert', zeit(m.gesichert)], ['Zuletzt geladen', zeit(m.geladen)], ['Dauerhaft gespeichert', `<span id="dauer">${dauerText()}</span>`]]); };
 function syncStart(){ if(!SET?.eingerichtet || M) return; const u = ungesichert();
   openModal({ render: () => ({ title:'Datenstand laden?', body:`<div class="stack"><p style="margin:0">Lade die Datei <b>${SYNC_DATEI}</b>, wenn du zuletzt auf einem anderen Gerät gearbeitet hast.</p><div class="card">${syncZeilen()}</div>${u ? '<div class="note warn small">Auf diesem Gerät gibt es ungesicherte Änderungen. Bitte zuerst sichern.</div>' : ''}</div>`, foot: knopf('closeModal','Mit Gerätestand weiter', u ? '' : 'pri') + (u ? knopf('syncErst','Erst sichern','pri') : '') + knopf('syncLoad','Datei laden') }) }); }
 A.syncErst = async () => { await closeModal(true); await A.syncSave(); };
@@ -66,5 +70,5 @@ let versteckt = 0; document.addEventListener('visibilitychange', () => { if(docu
 (async () => {
   try { await loadAll(); } catch(e){ document.getElementById('main').innerHTML = `<div class="card"><h2>Speicher nicht verfügbar</h2><p>${esc(e.message)} Bitte die Seite nicht im privaten Modus öffnen.</p></div>`; return; }
   for(const e of D.eingang) if(e.status === 'liest') e.status = kiKey() ? 'fehler' : 'manuell', e.fehler = 'Das Lesen wurde unterbrochen.';
-  if(SET?.eingerichtet && sperreNoetig()) sperren(); else { render(); if(!(await cloudBeimStart())) syncStart(); } if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(r => r.update()).catch(() => {});
+  dauerhaftSpeichern(); if(SET?.eingerichtet && sperreNoetig()) sperren(); else { render(); if(!(await cloudBeimStart())) syncStart(); } if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(r => r.update()).catch(() => {});
 })();
